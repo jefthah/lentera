@@ -920,3 +920,31 @@ Belum diuji:
 - Server produksi: deploy migrasi `00003_backgrounds`, volume `lentera_latar-data`, dan situs Caddy baru.
 - Video 500 MB lewat internet lambat, dan pemakaian CPU saat SHA-256 video besar dihitung di PC lemah.
 - macOS (menunggu CI).
+
+## Rilis 0.9.0 — 28 November 2026
+
+Berisi susunan tersimpan, video latar MPG/AVI, dan latar di akun (tiga bagian di atas). Diuji di komputer pengembangan yang sama, setelah `main` (`2d5c445`, PR #34) digabung ke branch rilis.
+
+- Versi workspace 0.9.0 (`Cargo.lock`: 3 crate Lentera) dan `app.manifest` 0.9.0.0.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 123 tes `lentera-core` dan tes `lentera-app` lulus. Tiga tes di `tests/server.rs` langsung selesai karena `LENTERA_TEST_SERVER` tidak diisi; dengan server lokal ketiganya lulus (bagian **Latar di akun**).
+- `THIRD-PARTY-NOTICES.txt` disusun ulang: 305 crate, tidak berubah dari 0.8.0. `sha2` kini dipakai langsung oleh `lentera-core`, tetapi sudah ada di build sebelumnya.
+- Build rilis `lentera.exe` tanpa `LENTERA_SERVER`: 14.587.392 byte (0.8.0: 14.262.784). FileVersion / ProductVersion 0.9.0, FileDescription "Lentera".
+- Uji alur UI build rilis itu di folder kosong: 41/41 tanpa video dan 46/46 dengan video latar MP4, versi 0.9.0.
+- Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (24 baris, bagian `## 0.9.0`).
+- CI commit `13d06a3` (PR #31) lulus: Inti dan Aplikasi Slint di Windows dan macOS, Aplikasi Win32, Server (Go + PostgreSQL), serta Image Docker dan alur deploy. CI Inti dan Server untuk `main` `2d5c445` (PR #34, latar di akun) juga lulus.
+- Server produksi diperbarui dari `13d06a3` ke `cda7a69` (`main` setelah PR #33) pada 28 November 2026 pukul 22.48 WIB dengan `deploy.sh`:
+  - basis data dicadangkan lebih dulu, termasuk salinan terenkripsi ke Google Drive;
+  - migrasi `00003_backgrounds` naik dalam 48 ms;
+  - volume `lentera_latar-data` dibuat dan dipasang di `/data`, milik user nonroot; sistem berkas container lainnya tetap hanya-baca;
+  - API baru sehat.
+
+  Lewat HTTPS, `/v1/health` menjawab `200` dengan `{"database":"ok","status":"ok"}`. `POST /v1/blobs` dan unduhan latar tanpa token dijawab `401`. Situs Caddy diganti dengan `@bukan_latar` dari `server/deploy/lentera.caddy`: lolos `caddy validate`, lalu `systemctl reload caddy`. Bahwa unduhan latar tidak dikompresi belum diperiksa dari luar, karena jawaban tanpa token terlalu kecil untuk dikompresi.
+
+Belum diuji:
+
+- Sinkron susunan tersimpan dan latar dari aplikasi ke server produksi, dan antara dua komputer sungguhan.
+- Aplikasi dengan server lewat layar masuk: ubin **Mengunduh…**, kemajuan di menu akun, dan jeda pemindahan selama video tayang.
+- Klik mouse sungguhan pada baris menu susunan.
+- Pembaruan otomatis 0.8.0 → 0.9.0 lewat GitHub Releases, setelah rilis diterbitkan.
+- PC gereja dan proyektor sungguhan.

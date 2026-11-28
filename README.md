@@ -4,13 +4,13 @@
 
 Presentasi ibadah ringan untuk Windows dan macOS, dibangun dengan **Rust + Slint**. Fokus versi awal adalah lirik lagu, ayat Alkitab, susunan ibadah, dan layar proyektor.
 
-**Status: beta 0.8.0.** Coba dahulu pada komputer dan proyektor tujuan sebelum dipakai dalam ibadah.
+**Status: beta 0.9.0.** Coba dahulu pada komputer dan proyektor tujuan sebelum dipakai dalam ibadah.
 
 <a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="#MadeWithSlint" height="60"></a>
 
 ## Unduh untuk Windows
 
-**[Unduh Lentera 0.8.0 — Installer Windows 64-bit](https://github.com/jefthah/lentera/releases/download/v0.8.0/LenteraApp-win-Setup.exe)**
+**[Unduh Lentera 0.9.0 — Installer Windows 64-bit](https://github.com/jefthah/lentera/releases/download/v0.9.0/LenteraApp-win-Setup.exe)**
 
 [Halaman rilis dan berkas unduhan](https://github.com/jefthah/lentera/releases)
 
@@ -19,7 +19,7 @@ Presentasi ibadah ringan untuk Windows dan macOS, dibangun dengan **Rust + Slint
 3. Pilih materi di **Pustaka** atau tekan **Baru**. Satu baris kosong memisahkan slide.
 4. Tekan **+ Susunan** untuk menambahkan materi ke susunan ibadah, pilih slide, lalu tekan **Tayangkan** atau **F5**.
 
-**Pembaruan otomatis.** Saat dibuka, Lentera memeriksa versi baru dan mengunduhnya di latar belakang. Pembaruan dipasang saat Lentera ditutup, atau segera lewat tombol **Perbarui ke …** di kanan bawah. Pembaruan tidak pernah dipasang selama Lentera berjalan. Pengguna 0.1.1 sampai 0.7.0 menerima 0.8.0 dengan cara ini; pengguna 0.1.0 perlu memasang installer di atas sekali. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk dengan email saat pertama kali dibuka. Setelah 0.5.0 atau yang lebih baru membuka sebuah profil, profil itu tidak bisa dibuka lagi oleh 0.4.0 atau sebelumnya. Bila memperbarui dari 0.2.1 atau sebelumnya, pustaka lama dipindahkan otomatis ke **Profil utama** saat versi baru pertama kali dibuka.
+**Pembaruan otomatis.** Saat dibuka, Lentera memeriksa versi baru dan mengunduhnya di latar belakang. Pembaruan dipasang saat Lentera ditutup, atau segera lewat tombol **Perbarui ke …** di kanan bawah. Pembaruan tidak pernah dipasang selama Lentera berjalan. Pengguna 0.1.1 sampai 0.8.0 menerima 0.9.0 dengan cara ini; pengguna 0.1.0 perlu memasang installer di atas sekali. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk dengan email saat pertama kali dibuka. Setelah 0.5.0 atau yang lebih baru membuka sebuah profil, profil itu tidak bisa dibuka lagi oleh 0.4.0 atau sebelumnya. Bila memperbarui dari 0.2.1 atau sebelumnya, pustaka lama dipindahkan otomatis ke **Profil utama** saat versi baru pertama kali dibuka.
 
 Memerlukan **Windows 10/11 64-bit**. Antarmuka ditujukan untuk layar sekitar 1024×640 atau lebih. Versi ini belum memiliki tanda tangan digital.
 
@@ -34,7 +34,7 @@ Memerlukan **Windows 10/11 64-bit**. Antarmuka ditujukan untuk layar sekitar 102
 - **Latar gambar dan video:** tambahkan gambar JPG atau PNG, atau video MP4, MOV, WMV, MPG, atau AVI, ke galeri profil. Pakai satu sebagai latar umum, atau beri setiap lagu dan ayat latarnya sendiri. Teks di atasnya tampil putih dengan garis tepi gelap. Gambar disalin ke profil dan diperkecil untuk layar 1920×1080. Berkas aslinya tidak diubah.
   - Video diputar berulang tanpa suara di proyektor dan didecode di GPU lewat Media Foundation bawaan Windows. Video latar belum tersedia di macOS.
 - **Profil:** beberapa profil dalam satu komputer, masing-masing dengan pustaka dan susunan ibadahnya sendiri. Buat, ganti nama, hapus, dan berganti profil lewat tombol profil di bilah atas.
-- **Akun dan sinkron:** masuk dengan kode email tanpa kata sandi, lalu pakai profil yang sama di beberapa komputer. Lirik, ayat, susunan ibadah (termasuk susunan tersimpan), nama profil, dan warna latar umum ikut disinkron; Alkitab, gambar dan video latar, pilihan monitor, dan susunan yang sedang dipakai tetap per komputer. Setelah masuk sekali, Lentera tetap bisa dipakai tanpa internet.
+- **Akun dan sinkron:** masuk dengan kode email tanpa kata sandi, lalu pakai profil yang sama di beberapa komputer. Lirik, ayat, susunan ibadah (termasuk susunan tersimpan), nama profil, latar umum, latar per materi, serta gambar dan video di galeri latar ikut disinkron; latar diunggah dan diunduh otomatis di belakang layar, dengan ruang 10 GB per akun. Alkitab, pilihan monitor, dan susunan yang sedang dipakai tetap per komputer. Setelah masuk sekali, Lentera tetap bisa dipakai tanpa internet.
 - **Editor materi:** judul, jenis (lirik / ayat), dan isi, dengan hasil slide yang langsung terlihat. Tersimpan otomatis.
 - Jendela proyektor terpisah dengan pilihan monitor, layar penuh, dan blackout. Ukuran teks menyesuaikan layar.
 - Impor lirik TXT dan ayat TSV berformat UTF-8, serta terjemahan Alkitab dari OpenSong XML, Zefania XML, atau TSV.

@@ -8,7 +8,9 @@ Server Lentera berjalan di VPS sebagai dua container Docker: PostgreSQL dan API.
 | `compose.yml` | PostgreSQL (tanpa port ke host, 512 MB), API (`127.0.0.1:8310`, 256 MB, hanya-baca kecuali volume latar di `/data`), dan migrasi |
 | `env.contoh` | Contoh `.env`: kata sandi database, rahasia kode masuk, kunci Resend, pengirim email, ruang latar |
 | `deploy.sh` | Bangun image, cadangkan database, migrasi, nyalakan API, lalu kembali ke versi sebelumnya bila API baru tidak sehat |
-| `cadangan.sh` | `pg_dump` ke `cadangan/`, simpan 14 hari |
+| `cadangan.sh` | `pg_dump` ke `cadangan/`, simpan 14 hari; kirim juga ke luar VPS bila `cadangan-luar.env` ada |
+| `cadangan-luar.sh` | Bungkus dump, enkripsi dengan age, unggah dengan rclone (misalnya ke Google Drive), simpan 60 hari |
+| `cadangan-luar.contoh` | Contoh `cadangan-luar.env`: tujuan rclone, config rclone, public key age, masa simpan |
 | `lentera.caddy` | Contoh situs Caddy |
 
 CI (`.github/workflows/server.yml`, job **Image Docker dan alur deploy**) menjalankan `deploy.sh` dua kali di runner Linux, lalu memeriksa health, cadangan, dan pemulihannya. Workflow itu tidak men-deploy ke VPS.
@@ -126,7 +128,7 @@ Cadangan harian lewat `crontab -e` user yang menjalankan Docker:
 15 2 * * * /opt/lentera/repo/server/deploy/cadangan.sh >> /opt/lentera/repo/server/deploy/cadangan.log 2>&1
 ```
 
-Cadangan disimpan di `server/deploy/cadangan/` di VPS yang sama. Salin juga ke tempat lain secara berkala.
+Cadangan disimpan di `server/deploy/cadangan/` di VPS yang sama. Bila VPS hilang, cadangan itu ikut hilang, jadi kirim juga ke luar VPS (bagian berikut).
 
 **Berkas latar tidak termasuk cadangan database.** Berkas itu ada di volume `lentera_latar-data`. Untuk menyalinnya:
 
@@ -146,6 +148,38 @@ docker compose exec -T postgres pg_restore -U lentera -d lentera --clean --if-ex
 docker compose start api
 ```
 
+### Salinan ke luar VPS
+
+`cadangan-luar.sh` membungkus dump dalam arsip `lentera-<waktu>.tar.age`, mengenkripsinya dengan [age](https://age-encryption.org), lalu mengunggahnya dengan [rclone](https://rclone.org), misalnya ke Google Drive. VPS hanya memegang public key age. Arsip hanya bisa dibuka dengan private key, yang disimpan di laptop dan password manager, bukan di VPS.
+
+`.env` sengaja tidak ikut. Dump saja cukup untuk memulihkan server dengan `.env` baru. Berkas latar juga belum ikut; salin volumenya terpisah seperti di atas. Rahasia kode masuk yang baru tidak membuat perangkat keluar, karena token sesi tidak bergantung padanya. Yang perlu dibuat ulang hanya kunci Resend.
+
+Pemasangan (sekali):
+
+1. Pasang alatnya: `sudo apt install age rclone`.
+2. Di laptop, buat pasangan kunci age (`age-keygen -o lentera-cadangan-age.txt`). Simpan private key itu di password manager, lalu salin baris `age1…` (public key) ke VPS, misalnya `/opt/lentera/age-penerima.txt`.
+3. Buat remote rclone, misalnya Google Drive dengan izin `drive.file` (`rclone config`, atau `rclone authorize "drive"` di laptop bila VPS tanpa browser).
+4. Isi pengaturannya:
+
+   ```bash
+   cd /opt/lentera/repo/server/deploy
+   cp cadangan-luar.contoh cadangan-luar.env
+   nano cadangan-luar.env
+   ./cadangan.sh                   # cadangan baru + kirim ke luar VPS
+   ./cadangan-luar.sh --daftar     # lihat arsip di tujuan
+   ```
+
+Setelah itu, setiap kali `cadangan.sh` berjalan (cron harian dan sebelum migrasi di `deploy.sh`), arsipnya juga dikirim. Arsip di tujuan yang lebih lama dari 60 hari dihapus (`LUAR_SIMPAN_HARI`). Bila pengiriman gagal, `cadangan.log` mencatat `PERINGATAN`, dan cadangan lokal tetap ada.
+
+Membuka arsip di laptop (unduh dulu dari Drive, atau `rclone copy`):
+
+```bash
+age -d -i lentera-cadangan-age.txt lentera-<waktu>.tar.age | tar -xf -
+# hasil: cadangan/lentera-<waktu>.dump
+```
+
+Untuk membangun ulang di VPS baru: ikuti **Pertama kali** (`.env` baru dengan rahasia baru dan kunci Resend), salin dump ke `server/deploy/cadangan/`, lalu pulihkan seperti di atas.
+
 ## Memantau
 
 ```bash
@@ -158,7 +192,7 @@ Log tiap container dibatasi 3 × 10 MB. Tanpa Resend, kode masuk ditulis ke log.
 
 ## Keamanan
 
-- Rahasia hanya ada di `.env` (izin 600) di VPS. Berkas itu, `cadangan/`, dan log tidak di-commit (lihat `.gitignore`).
+- Rahasia hanya ada di `.env` (izin 600) di VPS dan tidak ikut ke salinan luar VPS. Berkas itu, `cadangan-luar.env`, `cadangan/`, dan log tidak di-commit (lihat `.gitignore`).
 - Berkas latar hanya bisa diunduh akun yang menjadi anggota profil yang memakainya.
 - PostgreSQL tidak membuka port ke host. API hanya mendengarkan `127.0.0.1`. Firewall VPS tidak perlu diubah selain port 80/443 yang sudah dipakai Caddy.
 - Container API berjalan sebagai user nonroot, dengan sistem berkas hanya-baca dan tanpa capability Linux.
@@ -166,4 +200,4 @@ Log tiap container dibatasi 3 × 10 MB. Tanpa Resend, kode masuk ditulis ke log.
 ## Belum ada
 
 - Deploy otomatis dari GitHub Actions. Sekarang deploy dijalankan manual di VPS.
-- Salinan cadangan database dan berkas latar ke luar VPS.
+- Salinan berkas latar ke luar VPS. `cadangan-luar.sh` hanya mengirim dump database.

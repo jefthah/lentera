@@ -47,6 +47,8 @@ struct FakeProfile {
     service: Option<(RemoteService, i64)>,
     settings: Option<(RemoteSettings, i64)>,
     services: HashMap<String, (RemoteSavedService, i64)>,
+    /// Galeri latar menurut nama huruf kecil.
+    backgrounds: HashMap<String, (RemoteBackground, i64)>,
 }
 
 #[derive(Default)]
@@ -57,8 +59,15 @@ struct FakeServer {
     /// Galat untuk permintaan berikutnya.
     fail: RefCell<Option<ApiError>>,
     calls: Cell<usize>,
-    /// Berlaku seperti server sebelum 0.9: tanpa susunan tersimpan.
+    /// Berlaku seperti server sebelum 0.9: tanpa susunan tersimpan dan
+    /// tanpa latar.
     old: Cell<bool>,
+    /// Berkas latar yang diunggah: SHA-256 → (ukuran, isi yang sudah
+    /// diterima).
+    blobs: RefCell<HashMap<String, (u64, Vec<u8>)>>,
+    /// Latar dari "komputer lain" yang sampai tepat sebelum kiriman galeri
+    /// berikutnya diproses.
+    inject: RefCell<Option<RemoteBackground>>,
 }
 
 fn api_error(status: u16, code: &str) -> ApiError {
@@ -183,6 +192,77 @@ impl Api for FakeServer {
         {
             return Err(api_error(422, "validation_failed"));
         }
+        let old = self.old.get();
+        if !request.backgrounds.is_empty()
+            && let Some(background) = self.inject.borrow_mut().take()
+        {
+            p.revision += 1;
+            p.backgrounds
+                .insert(background.name.to_lowercase(), (background, p.revision));
+        }
+        // Galeri diperiksa dulu, karena penolakan membatalkan seluruh kiriman.
+        for (index, background) in request.backgrounds.iter().enumerate().filter(|_| !old) {
+            let field = Some(format!("backgrounds[{index}]"));
+            let current = p.backgrounds.get(&background.name.to_lowercase());
+            let same_file = current.is_some_and(|(cur, _)| {
+                cur.deleted_at.is_none()
+                    && cur.created_at == background.created_at
+                    && cur.sha256 == background.sha256
+            });
+            if let Some((cur, _)) = current
+                && cur.created_at != background.created_at
+                && background.deleted_at.is_none()
+                && cur.deleted_at.is_none()
+                && cur.sha256 != background.sha256
+            {
+                return Err(ApiError {
+                    field,
+                    ..api_error(409, "background_name_taken")
+                });
+            }
+            let complete = self
+                .blobs
+                .borrow()
+                .get(&background.sha256)
+                .is_some_and(|(size, data)| *size == background.size && data.len() as u64 == *size);
+            let replaces = current.is_none_or(|(cur, _)| {
+                cur.created_at != background.created_at || background.updated_at > cur.updated_at
+            });
+            if background.deleted_at.is_none() && replaces && !same_file && !complete {
+                return Err(ApiError {
+                    field,
+                    ..api_error(422, "blob_missing")
+                });
+            }
+        }
+        let mut own_backgrounds = Vec::new();
+        let mut backgrounds_back = Vec::new();
+        for background in request.backgrounds.iter().filter(|_| !old) {
+            let key = background.name.to_lowercase();
+            match p.backgrounds.get(&key) {
+                Some((cur, _))
+                    if cur.created_at != background.created_at
+                        && (background.deleted_at.is_some() || cur.deleted_at.is_none()) =>
+                {
+                    backgrounds_back.push(cur.clone());
+                    continue;
+                }
+                Some((cur, _))
+                    if cur.created_at == background.created_at
+                        && background.updated_at <= cur.updated_at =>
+                {
+                    if cur != background {
+                        backgrounds_back.push(cur.clone());
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            p.revision += 1;
+            p.backgrounds
+                .insert(key.clone(), (background.clone(), p.revision));
+            own_backgrounds.push(key);
+        }
         let mut own = Vec::new();
         let mut losers = Vec::new();
         for item in &request.items {
@@ -196,6 +276,9 @@ impl Api for FakeServer {
                 if stored.deleted_at.is_some() {
                     stored.title.clear();
                     stored.content.clear();
+                }
+                if old || stored.deleted_at.is_some() {
+                    stored.background = None;
                 }
                 p.items.insert(item.id.clone(), (stored, p.revision));
                 own.push(item.id.clone());
@@ -236,7 +319,11 @@ impl Api for FakeServer {
                 }
                 _ => {
                     p.revision += 1;
-                    p.settings = Some((settings.clone(), p.revision));
+                    let mut stored = settings.clone();
+                    if old {
+                        stored.background_image = None;
+                    }
+                    p.settings = Some((stored, p.revision));
                 }
             }
         } else if let Some((settings, rev)) = &p.settings
@@ -246,7 +333,6 @@ impl Api for FakeServer {
         }
         let mut own_services = Vec::new();
         let mut services_back = Vec::new();
-        let old = self.old.get();
         for service in request.services.iter().filter(|_| !old) {
             let unknown = service.items.iter().any(|uid| !p.items.contains_key(uid));
             if service.deleted_at.is_none() && unknown {
@@ -289,6 +375,18 @@ impl Api for FakeServer {
             .map(|(service, _)| service.clone())
             .collect();
         services.extend(services_back);
+        let mut backgrounds: Vec<(RemoteBackground, i64)> = p
+            .backgrounds
+            .iter()
+            .filter(|(key, (_, rev))| {
+                *rev > request.cursor && *rev <= cursor && !own_backgrounds.contains(*key)
+            })
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        backgrounds.sort_by_key(|(_, rev)| *rev);
+        let mut backgrounds: Vec<RemoteBackground> =
+            backgrounds.into_iter().map(|(b, _)| b).collect();
+        backgrounds.extend(backgrounds_back);
         Ok(SyncResponse {
             cursor,
             more,
@@ -297,8 +395,90 @@ impl Api for FakeServer {
             service: service_back,
             settings: settings_back,
             services: (!old).then_some(services),
+            backgrounds: (!old).then_some(backgrounds),
             server_time: crate::store::now_ms(),
         })
+    }
+
+    fn begin_blob(&self, sha256: &str, size: u64, kind: &str) -> Result<BlobStatus, ApiError> {
+        self.take_failure()?;
+        if self.old.get() {
+            return Err(api_error(404, "not_found"));
+        }
+        assert!(matches!(kind, "image" | "video"), "{kind}");
+        let mut blobs = self.blobs.borrow_mut();
+        let entry = blobs
+            .entry(sha256.into())
+            .or_insert_with(|| (size, Vec::new()));
+        if entry.0 != size {
+            *entry = (size, Vec::new());
+        }
+        Ok(BlobStatus {
+            received: entry.1.len() as u64,
+            complete: entry.1.len() as u64 == size,
+        })
+    }
+
+    fn put_blob(&self, sha256: &str, offset: u64, chunk: &[u8]) -> Result<BlobStatus, ApiError> {
+        self.take_failure()?;
+        let mut blobs = self.blobs.borrow_mut();
+        let Some((size, data)) = blobs.get_mut(sha256) else {
+            return Err(api_error(404, "blob_not_found"));
+        };
+        if data.len() as u64 == *size {
+            return Ok(BlobStatus {
+                received: *size,
+                complete: true,
+            });
+        }
+        if offset != data.len() as u64 {
+            return Err(api_error(409, "offset_mismatch"));
+        }
+        assert!(chunk.len() as u64 <= transfer::CHUNK_BYTES);
+        data.extend_from_slice(chunk);
+        if data.len() as u64 >= *size {
+            use sha2::Digest;
+            if data.len() as u64 != *size
+                || transfer::hex(&sha2::Sha256::digest(&data[..])) != sha256
+            {
+                data.clear();
+                return Err(ApiError {
+                    field: Some("sha256".into()),
+                    ..api_error(422, "validation_failed")
+                });
+            }
+        }
+        Ok(BlobStatus {
+            received: data.len() as u64,
+            complete: data.len() as u64 == *size,
+        })
+    }
+
+    fn get_background(
+        &self,
+        profile: &str,
+        sha256: &str,
+        offset: u64,
+        len: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.take_failure()?;
+        let listed = self.profiles.borrow().get(profile).is_some_and(|p| {
+            p.backgrounds
+                .values()
+                .any(|(b, _)| b.deleted_at.is_none() && b.sha256 == sha256)
+        });
+        let blobs = self.blobs.borrow();
+        let Some((size, data)) = blobs
+            .get(sha256)
+            .filter(|(size, data)| listed && data.len() as u64 == *size)
+        else {
+            return Err(api_error(404, "background_not_found"));
+        };
+        if offset >= *size {
+            return Err(api_error(416, "range"));
+        }
+        let end = (offset + len).min(*size);
+        Ok(data[offset as usize..end as usize].to_vec())
     }
 }
 
@@ -966,3 +1146,5 @@ fn signed_in_file_round_trips_and_forgets() {
     SignedIn::forget(&a.0).unwrap();
     assert_eq!(SignedIn::load(&a.0).unwrap(), None);
 }
+
+mod backgrounds;

@@ -98,7 +98,7 @@ Untuk semua gambar latar:
 - Di atas gambar, teks selalu putih dengan garis tepi gelap, dan gambarnya sedikit digelapkan supaya teks tetap terbaca. Pilih gambar yang tidak terlalu ramai di bagian tengah.
 - Gambar mengisi seluruh layar. Bila bentuknya tidak sama dengan layar, bagian yang tidak muat dipotong rata tengah; untuk proyektor biasa, gambar 16:9 (misalnya 1920×1080) paling pas.
 - Lentera menyimpan salinan gambar di folder profil (`backgrounds`), diperkecil seperlunya untuk layar 1920×1080. Gambar yang lebih kecil tidak diperbesar dan bisa terlihat kurang tajam di proyektor. Berkas asli tidak diubah.
-- Tombol tempat sampah di gambar menghapusnya dari profil setelah konfirmasi. Berkas aslinya di komputer tidak ikut terhapus. Materi yang memakai gambar itu kembali ke latar umum, dan bila gambar itu latar umum, latar umum kembali ke warna.
+- Tombol tempat sampah di gambar menghapusnya dari profil setelah konfirmasi. Berkas aslinya di komputer tidak ikut terhapus. Materi yang memakai gambar itu kembali ke latar umum, dan bila gambar itu latar umum, latar umum kembali ke warna. Dengan akun, gambar itu juga terhapus dari profil di komputer lain.
 
 **Video latar** (Windows):
 
@@ -112,7 +112,7 @@ Untuk semua gambar latar:
 - Uji video di komputer dan proyektor gereja sebelum ibadah. Dengan video, Lentera memakai sekitar 200 MiB RAM.
 - macOS belum bisa memutar video. Video yang sudah ada di profil tampil sebagai gambar diamnya.
 
-Setiap profil punya galeri sendiri.
+Setiap profil punya galeri sendiri. Dengan akun, galeri ikut disinkron ke komputer lain (lihat **Latar di akun**).
 
 ## Alkitab
 
@@ -201,7 +201,7 @@ Nama profil yang sedang dibuka juga tampil di judul jendela. Pada jendela yang l
 
 ## Akun dan sinkron
 
-Dengan akun Lentera, profil yang sama bisa dipakai di beberapa komputer, misalnya laptop di rumah dan komputer gereja. Yang disinkron: lirik, ayat, susunan ibadah (Susunan utama dan susunan tersimpan), nama profil, dan warna latar umum. Pilihan monitor, susunan yang sedang dipakai, gambar dan video latar, latar per materi, dan Alkitab yang diimpor tetap milik masing-masing komputer. Bila dua komputer mengubah susunan tersimpan yang sama sebelum sinkron, yang terakhir diubah yang dipakai. Bila server Lentera belum diperbarui untuk susunan tersimpan, Lentera memberi tahu dan mengirim susunan tersimpan setelah server siap; materi dan Susunan utama tetap tersinkron.
+Dengan akun Lentera, profil yang sama bisa dipakai di beberapa komputer, misalnya laptop di rumah dan komputer gereja. Yang disinkron: lirik, ayat, susunan ibadah (Susunan utama dan susunan tersimpan), nama profil, latar umum, latar per materi, serta gambar dan video di galeri latar. Pilihan monitor, susunan yang sedang dipakai, dan Alkitab yang diimpor tetap milik masing-masing komputer. Bila dua komputer mengubah susunan tersimpan yang sama sebelum sinkron, yang terakhir diubah yang dipakai. Bila server Lentera belum diperbarui untuk susunan tersimpan, Lentera memberi tahu dan mengirim susunan tersimpan setelah server siap; materi dan Susunan utama tetap tersinkron.
 
 Masuk pertama kali di setiap komputer butuh internet dan akses ke email. Salinan materi, susunan ibadah, dan nama profil disimpan di server Lentera.
 
@@ -236,6 +236,20 @@ Klik tombol akun untuk melihat email yang masuk, keterangan sinkron, dan **Sinkr
 
 **Keluar dari akun** menutup Lentera. Data profil tetap di komputer ini, dan Lentera meminta masuk saat dibuka lagi.
 
+### Latar di akun
+
+Gambar dan video yang ditambahkan ke galeri latar ikut tersimpan di akun, lalu diunduh otomatis ke komputer lain yang memakai profil yang sama.
+
+- **Mengunggah dan mengunduh** berjalan sedikit demi sedikit di belakang layar, setelah sinkron dan setelah latar ditambahkan. Kemajuannya tampil di menu akun, misalnya "Mengunduh latar Natal: 12 MB dari 48 MB".
+- **Selama video diputar di proyektor**, pemindahan berhenti sementara supaya video tidak tersendat, lalu lanjut setelah video selesai.
+- **Latar yang belum selesai diunduh** tampil di galeri sebagai ubin **Mengunduh…**. Materi dan latar umum yang memakainya tetap memilih latar itu; sementara itu, layar memakai latar umum atau warna. Unduhan yang terputus dilanjutkan, tidak diulang dari awal.
+- **Latar yang dihapus** di satu komputer ikut terhapus di komputer lain.
+- **Nama sama, gambar berbeda:** bila dua komputer menambahkan latar berbeda dengan nama yang sama sebelum sinkron, latar yang datang belakangan diberi nama lain, misalnya "Natal (2).jpg". Materi dan latar umum ikut nama barunya. Gambar yang sama persis menjadi satu latar.
+- **Ruang akun:** setiap akun punya ruang 10 GB untuk latar. Bila penuh, latar baru tetap bisa dipakai di komputer ini, tetapi tidak diunggah sampai ada latar yang dihapus. Gambar yang sama di beberapa profil hanya dihitung sekali.
+- Profil yang hanya bisa dilihat akun ini tidak mengunggah latar.
+- Video besar butuh waktu. Video 500 MB dengan internet 10 Mbps butuh sekitar 7 menit untuk diunggah. Tambahkan video jauh sebelum ibadah, lalu pastikan sudah sampai di komputer gereja.
+- Bila server Lentera belum diperbarui untuk latar, latar tetap milik masing-masing komputer. Setelah server diperbarui, latar yang sudah ada di setiap komputer digabung dan ikut terkirim.
+
 ### Menghapus profil
 
 Profil yang dihapus lewat **Pilih profil** tidak diunduh lagi ke komputer ini. Bila Anda pemilik profil itu, profil juga dihapus dari akun dan dari komputer lain.
@@ -248,7 +262,7 @@ Perubahan terbaru ditentukan dari jam komputer yang mengubahnya. Bila jam komput
 
 ## Data dan cadangan
 
-Folder data ada di `%LOCALAPPDATA%\Lentera` (macOS: `~/Library/Application Support/Lentera`). Data disimpan per profil di `profiles\<id profil>\library.db`, sebuah basis data SQLite, termasuk susunan ibadah, pilihan monitor, dan latar. Gambar dan video latar profil ada di `profiles\<id profil>\backgrounds`, gambar diam video di `posters`, dan gambar kecil galeri di `thumbs`. Bila hilang, keduanya dibuat ulang (gambar diam video hanya di Windows). Saat Lentera 0.5.0 atau yang lebih baru pertama kali membuka profil dari versi 0.4.0 atau sebelumnya, `library.db` diperbarui otomatis untuk latar per materi; setelah itu profil tidak bisa dibuka lagi oleh versi lama. Profil yang dihapus dipindahkan ke `profiles-deleted\<id profil>`.
+Folder data ada di `%LOCALAPPDATA%\Lentera` (macOS: `~/Library/Application Support/Lentera`). Data disimpan per profil di `profiles\<id profil>\library.db`, sebuah basis data SQLite, termasuk susunan ibadah, pilihan monitor, dan latar. Gambar dan video latar profil ada di `profiles\<id profil>\backgrounds`, unduhan latar dari akun yang belum selesai di `backgrounds\.unduh`, gambar diam video di `posters`, dan gambar kecil galeri di `thumbs`. Bila hilang, keduanya dibuat ulang (gambar diam video hanya di Windows). Saat Lentera 0.5.0 atau yang lebih baru pertama kali membuka profil dari versi 0.4.0 atau sebelumnya, `library.db` diperbarui otomatis untuk latar per materi; setelah itu profil tidak bisa dibuka lagi oleh versi lama. Profil yang dihapus dipindahkan ke `profiles-deleted\<id profil>`.
 
 Terjemahan Alkitab yang diimpor disimpan di `alkitab.db` di folder data, satu untuk semua profil di komputer ini, dan tidak ikut terhapus bersama profil. Berkas ini tidak punya cadangan `.bak`; simpan berkas aslinya supaya bisa diimpor ulang.
 
@@ -269,7 +283,7 @@ Untuk menyimpan di lokasi lain, jalankan `lentera.exe --data-dir "D:\Data Ibadah
 
 ## Untuk pengembang
 
-Logika data, susunan ibadah, impor, dan penyimpanan ada di `crates/lentera-core` beserta pengujiannya. Penyimpanan SQLite per profil dan pemindahan `library.json` ada di `src/store.rs`; skemanya diberi versi lewat `PRAGMA user_version`. Alkitab ada di `src/bible/`: daftar 66 kitab, pembaca referensi, impor OpenSong / Zefania / TSV, pembagian slide ayat, dan `alkitab.db`. Impor EasyWorship ada di `src/easyworship/`: lagu SQLite + RTF (6–8), tabel Paradox (2009), dan Alkitab `.ewb`; semuanya hanya membaca. Aplikasi ada di `crates/lentera-app`: logika di `src/main.rs`, tata letak dan tema di `ui/app.slint`, pembaruan otomatis (Velopack) di `src/update.rs`, dan pemutar video latar (Media Foundation) di `src/video.rs`. Tampilan digambar dengan renderer software Slint, tanpa browser tertanam atau server lokal. Tampilan Win32 lama ada di `crates/lentera-win32` dan tidak dirilis lagi. Rilis Windows dibuat oleh workflow `.github/workflows/rilis.yml` saat tag versi di-push. CI (`inti.yml`) berjalan untuk setiap PR dan push ke `main`; build ujinya memakai profil `ci` (release tanpa LTO) dan cache Rust yang diisi dari `main`. Rilis selalu dibangun bersih dengan profil `release`. Server login dan sinkron (Go + PostgreSQL) ada di `server/` dan sudah di-deploy dengan berkas di `server/deploy/`. Protokolnya ada di `docs/SINKRON.md`, logika sinkron di `crates/lentera-core/src/sync/`, dan layar masuk serta tombol akun di `crates/lentera-app/src/akun.rs`. Alamat server diambil saat build dari variabel `LENTERA_SERVER`. Bila kosong, layar masuk tidak aktif; workflow rilis berhenti bila variabel repositorinya kosong. Untuk uji, jalankan `lentera.exe --server http://127.0.0.1:8310`.
+Logika data, susunan ibadah, impor, dan penyimpanan ada di `crates/lentera-core` beserta pengujiannya. Penyimpanan SQLite per profil dan pemindahan `library.json` ada di `src/store.rs`; skemanya diberi versi lewat `PRAGMA user_version`. Alkitab ada di `src/bible/`: daftar 66 kitab, pembaca referensi, impor OpenSong / Zefania / TSV, pembagian slide ayat, dan `alkitab.db`. Impor EasyWorship ada di `src/easyworship/`: lagu SQLite + RTF (6–8), tabel Paradox (2009), dan Alkitab `.ewb`; semuanya hanya membaca. Aplikasi ada di `crates/lentera-app`: logika di `src/main.rs`, tata letak dan tema di `ui/app.slint`, pembaruan otomatis (Velopack) di `src/update.rs`, dan pemutar video latar (Media Foundation) di `src/video.rs`. Tampilan digambar dengan renderer software Slint, tanpa browser tertanam atau server lokal. Tampilan Win32 lama ada di `crates/lentera-win32` dan tidak dirilis lagi. Rilis Windows dibuat oleh workflow `.github/workflows/rilis.yml` saat tag versi di-push. CI (`inti.yml`) berjalan untuk setiap PR dan push ke `main`; build ujinya memakai profil `ci` (release tanpa LTO) dan cache Rust yang diisi dari `main`. Rilis selalu dibangun bersih dengan profil `release`. Server login dan sinkron (Go + PostgreSQL) ada di `server/` dan sudah di-deploy dengan berkas di `server/deploy/`. Protokolnya ada di `docs/SINKRON.md`, logika sinkron di `crates/lentera-core/src/sync/` (galeri latar di `gallery.rs`, unggah dan unduh berkas latar di `transfer.rs`), dan layar masuk serta tombol akun di `crates/lentera-app/src/akun.rs`. Alamat server diambil saat build dari variabel `LENTERA_SERVER`. Bila kosong, layar masuk tidak aktif; workflow rilis berhenti bila variabel repositorinya kosong. Untuk uji, jalankan `lentera.exe --server http://127.0.0.1:8310`.
 
 Di Windows, pasang Rust stable dengan target `x86_64-pc-windows-msvc` serta Microsoft C++ Build Tools / Windows SDK. Di macOS, pasang Rust stable dan Xcode Command Line Tools. Dari folder proyek:
 

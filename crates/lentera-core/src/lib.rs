@@ -23,5 +23,5 @@ pub use service::{Cursor, Slide, Step};
 pub use storage::{DataLock, LIBRARY_FILE, LOCK_FILE, default_data_dir};
 pub use store::{
     DEFAULT_PROFILE_NAME, DELETED_PROFILES_DIR, Opened, PROFILE_DB, PROFILE_NAME_MAX, PROFILES_DIR,
-    Profile, Store, profiles, remove_profile, rename_profile,
+    PendingBackground, Profile, Store, profiles, remove_profile, rename_profile,
 };

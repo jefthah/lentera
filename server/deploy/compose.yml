@@ -1,6 +1,7 @@
 # Server Lentera di VPS: PostgreSQL dan API, masing-masing di container sendiri.
 # PostgreSQL tidak membuka port ke host. API hanya mendengarkan 127.0.0.1, dan
-# HTTPS ditangani Caddy di host (lihat lentera.caddy).
+# HTTPS ditangani Caddy di host (lihat lentera.caddy). Gambar dan video latar
+# yang diunggah aplikasi disimpan di volume latar-data.
 #
 # Jalankan lewat ./deploy.sh, bukan `docker compose up` langsung, supaya database
 # dicadangkan dan migrasi dijalankan sebelum API baru menyala. Rahasia diambil
@@ -19,6 +20,8 @@ x-api-env: &api-env
   LOGIN_CODE_SECRET: ${LOGIN_CODE_SECRET:?isi LOGIN_CODE_SECRET di .env}
   RESEND_API_KEY: ${RESEND_API_KEY:?isi RESEND_API_KEY di .env}
   MAIL_FROM: ${MAIL_FROM:?isi MAIL_FROM di .env}
+  BACKGROUND_QUOTA_GB: ${BACKGROUND_QUOTA_GB:-10}
+  STORAGE_MIN_FREE_GB: ${STORAGE_MIN_FREE_GB:-20}
 
 services:
   postgres:
@@ -47,6 +50,8 @@ services:
     environment: *api-env
     ports:
       - "127.0.0.1:${LENTERA_PORT:-8310}:8310"
+    volumes:
+      - latar-data:/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,3 +78,4 @@ services:
 
 volumes:
   postgres-data:
+  latar-data:

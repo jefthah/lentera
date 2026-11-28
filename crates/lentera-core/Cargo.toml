@@ -26,6 +26,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 # lewat Velopack dengan fitur yang sama (rustls + gzip), jadi tidak menambah
 # crate baru.
 ureq = { version = "3.4", optional = true }
+# SHA-256 berkas latar yang disinkron. Sudah ikut di aplikasi lewat Velopack,
+# jadi tidak menambah crate baru.
+sha2 = "0.11"
 
 [features]
 # Klien HTTP untuk server Lentera (`sync::HttpApi`). Tanpa fitur ini inti

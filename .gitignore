@@ -11,3 +11,4 @@ library.json.bak
 library.lock
 *.tmp-*
 /server/lentera-server
+/server/data/

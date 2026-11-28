@@ -18,7 +18,7 @@
 - Latar yang dihapus ikut terhapus di komputer lain. Bila dua komputer menambahkan latar berbeda dengan nama yang sama, salah satunya diberi nama lain, misalnya "Natal (2).jpg", dan materi yang memakainya ikut nama baru. Latar yang sama persis menjadi satu.
 - Setiap akun mendapat ruang 10 GB untuk latar. Gambar yang sama di beberapa profil hanya dihitung sekali. Video besar butuh waktu untuk terunggah, jadi tambahkan jauh sebelum ibadah.
 - Latar yang sudah ada di setiap komputer ikut terkirim saat sinkron pertama dengan versi ini.
-- Butuh server Lentera yang memuat migrasi `00003_backgrounds`. Dengan server lama, latar tetap per komputer; setelah server diperbarui, latar yang sudah ada ikut terkirim. Alkitab yang diimpor belum ikut disinkron.
+- Server Lentera sudah diperbarui untuk ini (migrasi `00003_backgrounds`). Dengan server yang belum diperbarui, latar tetap per komputer; setelah server diperbarui, latar yang sudah ada ikut terkirim. Alkitab yang diimpor belum ikut disinkron.
 
 **Video latar MPG dan AVI.** Latar video kini juga menerima MPG, MPEG, dan AVI, format yang umum di latar EasyWorship lama. Video yang codecnya tidak dikenal Windows ditolak dengan pesan saat ditambahkan, jadi tidak ada video yang masuk galeri tetapi gagal di proyektor. Dari 60 video latar MPG dan AVI EasyWorship yang dicoba, 40 bisa dipakai.
 

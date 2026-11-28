@@ -933,7 +933,13 @@ Berisi susunan tersimpan, video latar MPG/AVI, dan latar di akun (tiga bagian di
 - Uji alur UI build rilis itu di folder kosong: 41/41 tanpa video dan 46/46 dengan video latar MP4, versi 0.9.0.
 - Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (24 baris, bagian `## 0.9.0`).
 - CI commit `13d06a3` (PR #31) lulus: Inti dan Aplikasi Slint di Windows dan macOS, Aplikasi Win32, Server (Go + PostgreSQL), serta Image Docker dan alur deploy. CI Inti dan Server untuk `main` `2d5c445` (PR #34, latar di akun) juga lulus.
-- Server produksi memakai `13d06a3`, termasuk migrasi `00002_services`. `/v1/health` menjawab `200` dengan `{"database":"ok","status":"ok"}`. **Migrasi `00003_backgrounds`, volume latar, dan situs Caddy baru belum di-deploy; wajib sebelum tag `v0.9.0`.**
+- Server produksi diperbarui dari `13d06a3` ke `cda7a69` (`main` setelah PR #33) pada 28 November 2026 pukul 22.48 WIB dengan `deploy.sh`:
+  - basis data dicadangkan lebih dulu, termasuk salinan terenkripsi ke Google Drive;
+  - migrasi `00003_backgrounds` naik dalam 48 ms;
+  - volume `lentera_latar-data` dibuat dan dipasang di `/data`, milik user nonroot; sistem berkas container lainnya tetap hanya-baca;
+  - API baru sehat.
+
+  Lewat HTTPS, `/v1/health` menjawab `200` dengan `{"database":"ok","status":"ok"}`. `POST /v1/blobs` dan unduhan latar tanpa token dijawab `401`. Situs Caddy diganti dengan `@bukan_latar` dari `server/deploy/lentera.caddy`: lolos `caddy validate`, lalu `systemctl reload caddy`. Bahwa unduhan latar tidak dikompresi belum diperiksa dari luar, karena jawaban tanpa token terlalu kecil untuk dikompresi.
 
 Belum diuji:
 

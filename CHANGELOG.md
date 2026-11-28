@@ -3,6 +3,13 @@
 ## Belum dirilis
 
 - **Susunan tersimpan.** Selain Susunan utama, profil kini bisa menyimpan beberapa susunan ibadah bernama, misalnya untuk ibadah Minggu dan Natal. Klik nama susunan di atas daftar susunan untuk berganti, membuat susunan baru atau duplikat, mengganti nama, atau menghapus. Susunan yang sedang dipakai dipilih per komputer; susunan tersimpan ikut disinkron, dan bila dua komputer mengubah susunan yang sama, perubahan terakhir yang dipakai. Profil tetap bisa dibuka 0.8.0, yang hanya melihat Susunan utama. Sinkron susunan tersimpan butuh server Lentera yang sudah diperbarui (migrasi `00002_services`); dengan server lama, Lentera memberi tahu dan menunggu, sementara materi dan Susunan utama tetap tersinkron.
+- **Latar ikut tersimpan di akun.** Gambar dan video di galeri latar, latar umum, dan latar per materi kini ikut disinkron ke komputer lain dengan akun yang sama.
+  - Latar baru diunggah sedikit demi sedikit di belakang layar, lalu diunduh otomatis di komputer lain. Kemajuannya tampil di menu akun.
+  - Latar yang belum selesai diunduh bertanda **Mengunduh…** di galeri. Sementara itu proyektor memakai latar umum atau warna.
+  - Pemindahan berhenti sementara selama video diputar di proyektor, supaya video tidak tersendat.
+  - Latar yang dihapus ikut terhapus di komputer lain. Bila dua komputer menambahkan latar berbeda dengan nama yang sama, salah satunya diberi nama lain, misalnya "Natal (2).jpg". Latar yang sama persis menjadi satu.
+  - Setiap akun mendapat ruang 10 GB untuk latar.
+  - Butuh server Lentera yang sudah diperbarui (migrasi `00003_backgrounds` dan penyimpanan berkas latar). Dengan server lama, latar tetap per komputer; setelah server diperbarui, latar yang sudah ada ikut terkirim. Alkitab yang diimpor belum ikut disinkron.
 - **Video latar MPG dan AVI.** Latar video kini juga menerima MPG, MPEG, dan AVI, format yang umum di latar EasyWorship lama. Video yang codecnya tidak dikenal Windows ditolak dengan pesan saat ditambahkan, jadi tidak ada video yang masuk galeri tetapi gagal di proyektor. Dari 60 video latar MPG dan AVI EasyWorship yang dicoba, 40 bisa dipakai.
 
 ## 0.8.0 — 25 November 2026 — beta

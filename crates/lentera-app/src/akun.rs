@@ -8,6 +8,11 @@
 //!
 //! Permintaan HTTP berjalan di thread lain. Basis data hanya diubah di thread
 //! tampilan, di antara permintaan (lihat [`lentera_core::sync::Engine`]).
+//!
+//! Berkas gambar dan video latar dipindahkan terpisah oleh
+//! [`lentera_core::sync::Transfers`], satu langkah kecil per kali di thread
+//! lain, setelah setiap sinkron dan setelah latar ditambahkan. Pemindahan
+//! menunggu selama video diputar di proyektor.
 
 use std::{
     cell::{Cell, RefCell},
@@ -23,9 +28,10 @@ use std::{
 };
 
 use lentera_core::sync::{
-    ApiError, Engine, HttpApi, Reply, SignedIn, Stop, Verified, device_name, perform, run,
+    ApiError, Engine, HttpApi, Reply, SignedIn, Stop, Transfers, Verified, Work, device_name,
+    perform, run,
 };
-use lentera_core::{LIBRARY_FILE, profiles};
+use lentera_core::{LIBRARY_FILE, background, profiles};
 use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
@@ -43,6 +49,8 @@ const BUSY_AFTER: Duration = Duration::from_millis(800);
 const CLOCK_SKEW_MS: i64 = 5 * 60 * 1000;
 /// Nama layanan token di Windows Credential Manager / Keychain.
 const KEYRING_SERVICE: &str = "Lentera";
+/// Jeda pemeriksaan ulang saat pemindahan latar menunggu video selesai.
+const TRANSFER_PAUSE: Duration = Duration::from_secs(5);
 
 /// Alamat server yang dipakai, atau `None` bila Lentera tidak memakai akun.
 /// Uji alur otomatis hanya memakai server bila diberi `--server`.
@@ -147,6 +155,15 @@ pub struct Account {
     wait_until: Option<Instant>,
     /// Sesi berakhir; sinkron berhenti sampai masuk lagi.
     login_needed: bool,
+    /// Pemindahan berkas latar; `None` selama satu langkahnya berjalan di
+    /// thread lain, atau sebelum pemindahan pertama.
+    transfers: Option<Transfers>,
+    /// Pemindahan sedang berjalan (langkah demi langkah).
+    transferring: bool,
+    /// Putaran pemindahan baru diminta saat langkah berjalan.
+    transfer_again: bool,
+    /// Ada berkas yang selesai diunggah di putaran pemindahan ini.
+    uploaded: bool,
 }
 
 impl Account {
@@ -158,7 +175,21 @@ impl Account {
             again: false,
             wait_until: None,
             login_needed: false,
+            transfers: None,
+            transferring: false,
+            transfer_again: false,
+            uploaded: false,
         }
+    }
+}
+
+/// "12,5 MB" untuk kemajuan unggah/unduh.
+fn megabytes(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb < 10.0 {
+        format!("{mb:.1} MB").replace('.', ",")
+    } else {
+        format!("{mb:.0} MB")
     }
 }
 
@@ -309,8 +340,16 @@ impl App {
             engine.handle(reply)
         };
         let current = self.state.borrow().store.id().to_owned();
+        if effect.backgrounds.as_deref() == Some(current.as_str()) {
+            // Latar diganti, dihapus, atau diberi nama lain: gambar yang
+            // sudah dibuka mungkin tidak berlaku lagi.
+            self.forget_pictures();
+        }
         if effect.changed.as_deref() == Some(current.as_str()) {
             self.reload_profile();
+        } else if effect.backgrounds.as_deref() == Some(current.as_str()) {
+            self.apply_background();
+            self.refresh_background_tiles();
         }
         if (effect.profiles || effect.changed.is_some()) && self.ui.get_picking_profile() {
             self.refresh_profiles();
@@ -388,6 +427,198 @@ impl App {
         if again && report.stop.is_none() {
             self.sync_now();
         }
+        if report.stop.is_none() {
+            self.transfer_now();
+        }
+    }
+
+    // ----- Berkas latar -----
+
+    /// Gambar latar dan gambar kecil yang sudah dibuka dibuang, supaya dibuka
+    /// lagi dari berkas.
+    fn forget_pictures(&self) {
+        self.pictures.borrow_mut().clear();
+        self.bg_thumbs.borrow_mut().clear();
+    }
+
+    /// Mulai memindahkan berkas latar: setelah sinkron, atau setelah latar
+    /// ditambahkan. Bila sedang berjalan, putaran baru dimulai sesudahnya.
+    pub(crate) fn transfer_now(&self) {
+        {
+            let mut slot = self.account.borrow_mut();
+            let Some(acc) = slot.as_mut() else {
+                return;
+            };
+            if acc.login_needed {
+                return;
+            }
+            if acc.transferring {
+                acc.transfer_again = true;
+                return;
+            }
+            let transfers = acc.transfers.get_or_insert_with(|| {
+                Transfers::new(self.data_dir.clone(), acc.signed.account.clone())
+            });
+            transfers.refresh();
+            acc.transferring = true;
+            acc.transfer_again = false;
+        }
+        self.transfer_step();
+    }
+
+    fn transfer_step(&self) {
+        // Jaringan dan disk dipakai video yang sedang diputar di proyektor.
+        if self.video.borrow().is_some() {
+            self.ui
+                .set_transfer_detail("Pemindahan latar menunggu video selesai diputar.".into());
+            let weak = self.me.clone();
+            self.transfer_timer
+                .start(TimerMode::SingleShot, TRANSFER_PAUSE, move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.transfer_step();
+                    }
+                });
+            return;
+        }
+        let current = self.state.borrow().store.id().to_owned();
+        let next = {
+            let mut slot = self.account.borrow_mut();
+            let Some(acc) = slot.as_mut() else {
+                return;
+            };
+            let Some(mut transfers) = acc.transfers.take() else {
+                return;
+            };
+            if std::mem::take(&mut acc.transfer_again) {
+                transfers.refresh();
+            }
+            transfers.first = Some(current);
+            (transfers, acc.api.clone())
+        };
+        let (mut transfers, api) = next;
+        let weak = self.me.clone();
+        in_background(
+            move || {
+                let work = transfers.step(api.as_ref());
+                (transfers, work)
+            },
+            move |(transfers, work)| {
+                if let Some(app) = weak.upgrade() {
+                    app.transfer_done(transfers, work);
+                }
+            },
+        );
+    }
+
+    fn transfer_done(&self, transfers: Transfers, work: Result<Work, ApiError>) {
+        {
+            let mut slot = self.account.borrow_mut();
+            // Keluar dari akun saat langkah berjalan: pemindahannya dibuang.
+            let Some(acc) = slot.as_mut() else {
+                return;
+            };
+            acc.transfers = Some(transfers);
+        }
+        let current = self.state.borrow().store.id().to_owned();
+        let progress = |verb: &str, name: &str, done: u64, total: u64| {
+            format!(
+                "{verb} latar {}: {} dari {}.",
+                background::label(name),
+                megabytes(done),
+                megabytes(total)
+            )
+        };
+        match work {
+            Ok(Work::Idle) | Err(_) => {
+                // Galat jaringan, sesi, atau server sibuk tampil di keadaan
+                // sinkron; pemindahan dilanjutkan setelah sinkron berikutnya.
+                let (again, uploaded) = {
+                    let mut slot = self.account.borrow_mut();
+                    let Some(acc) = slot.as_mut() else {
+                        return;
+                    };
+                    acc.transferring = false;
+                    (
+                        std::mem::take(&mut acc.transfer_again),
+                        std::mem::take(&mut acc.uploaded),
+                    )
+                };
+                self.ui.set_transfer_detail(Default::default());
+                if uploaded {
+                    self.sync_now();
+                }
+                if again && work.is_ok() {
+                    self.transfer_now();
+                }
+                return;
+            }
+            Ok(Work::Uploading { name, done, total }) => {
+                self.ui
+                    .set_transfer_detail(progress("Mengunggah", &name, done, total).into());
+            }
+            Ok(Work::Downloading { name, done, total }) => {
+                self.ui
+                    .set_transfer_detail(progress("Mengunduh", &name, done, total).into());
+            }
+            Ok(Work::Hashed { name }) => {
+                self.ui.set_transfer_detail(
+                    format!("Memeriksa latar {}.", background::label(&name)).into(),
+                );
+            }
+            Ok(Work::Uploaded { .. }) => {
+                // Catatannya dikirim sesudah putaran ini, sekaligus untuk
+                // semua berkas yang selesai diunggah.
+                if let Some(acc) = self.account.borrow_mut().as_mut() {
+                    acc.uploaded = true;
+                }
+            }
+            Ok(Work::Installed { profile, name }) => {
+                if profile == current {
+                    self.background_arrived(&name);
+                }
+            }
+            Ok(Work::Changed { profile, library }) => {
+                if profile == current {
+                    self.forget_pictures();
+                    if library {
+                        self.reload_profile();
+                    } else {
+                        self.apply_background();
+                    }
+                    self.refresh_background_tiles();
+                }
+                if library {
+                    self.sync_now();
+                }
+            }
+            Ok(Work::Problem(message)) => self.status(&message, false),
+            Ok(Work::Skipped) => {}
+        }
+        self.transfer_step();
+    }
+
+    /// Latar `name` dari akun selesai diunduh ke profil yang sedang dibuka.
+    fn background_arrived(&self, name: &str) {
+        self.pictures.borrow_mut().remove(name);
+        self.bg_thumbs.borrow_mut().remove(name);
+        let used = {
+            let st = self.state.borrow();
+            let own = |id: Option<u64>| {
+                id.and_then(|id| st.library.item(id))
+                    .and_then(|item| item.background.as_deref())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            };
+            st.library
+                .background_image
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                || own(st.selected)
+                || own(st.live.as_ref().map(|slide| slide.item))
+        };
+        if used {
+            self.apply_background();
+        }
+        self.refresh_background_tiles();
     }
 
     /// Membaca ulang profil yang terbuka setelah sinkron mengubahnya. Slide

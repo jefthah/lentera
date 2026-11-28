@@ -65,13 +65,15 @@ export struct ProfileCard {
 }
 
 // Satu gambar atau video di daftar latar. Untuk video, `picture` adalah
-// gambar kecil dari gambar diamnya.
+// gambar kecil dari gambar diamnya. `pending`: latar dari akun yang masih
+// diunduh (gambarnya kosong, atau versi lama).
 export struct BackgroundTile {
     name: string,
     label: string,
     picture: image,
     on: bool,
     video: bool,
+    pending: bool,
 }
 
 export global Theme {
@@ -1573,7 +1575,7 @@ component BackgroundThumb inherits Rectangle {
         border-width: root.tile.on ? 2px : 1px;
         border-color: root.tile.on ? Theme.accent : touch.has-hover ? #4A5263 : #2A303C;
         accessible-role: button;
-        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label;
+        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label + (root.tile.pending ? ", sedang diunduh" : "");
         accessible-checked: root.tile.on;
         accessible-action-default => {
             root.clicked();
@@ -1591,6 +1593,18 @@ component BackgroundThumb inherits Rectangle {
                 height: parent.height;
                 source: root.tile.picture;
                 image-fit: cover;
+            }
+            // Latar dari akun yang belum selesai diunduh.
+            if root.tile.pending: Rectangle {
+                background: #000000A0;
+                Text {
+                    text: "Mengunduh…";
+                    color: #FFFFFF;
+                    font-size: 12px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
             // Penanda video di pojok kiri bawah.
             if root.tile.video: Rectangle {
@@ -2452,6 +2466,8 @@ export component MainWindow inherits Window {
     in property <int> sync-state;
     in property <string> sync-label;
     in property <string> sync-detail;
+    // Kemajuan unggah/unduh latar galeri; kosong bila tidak ada.
+    in property <string> transfer-detail;
     in property <bool> sync-login;
     // Tepi kiri menu akun: tepi kiri tombol akun.
     property <length> account-menu-x;
@@ -2840,6 +2856,12 @@ export component MainWindow inherits Window {
                             Text {
                                 text: root.sync-detail;
                                 color: root.sync-state == 3 ? Theme.accent : Theme.text-2;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            if root.transfer-detail != "": Text {
+                                text: root.transfer-detail;
+                                color: Theme.text-2;
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }

@@ -2,13 +2,15 @@
 //!
 //! Dilewati kecuali `LENTERA_TEST_SERVER` (misalnya `http://127.0.0.1:8310`)
 //! dan `LENTERA_TEST_TOKEN` (token sesi akun uji) diisi. Lihat
-//! `docs/PENGUJIAN.md` untuk cara menyiapkannya.
+//! `server/README.md` untuk cara menyiapkannya. Jalankan dengan
+//! `-- --test-threads=1`: semua uji memakai akun yang sama, dan setiap uji
+//! menghapus profilnya di akhir.
 #![cfg(feature = "http")]
 
 use std::{fs, path::PathBuf};
 
-use lentera_core::sync::{Api, Engine, HttpApi, Stop, run};
-use lentera_core::{Kind, Store, profiles};
+use lentera_core::sync::{Api, Engine, HttpApi, Stop, Transfers, Work, run};
+use lentera_core::{Kind, Store, background, profiles};
 
 struct TempDir(PathBuf);
 
@@ -176,6 +178,100 @@ fn two_devices_share_a_profile_through_the_server() {
     assert_eq!(lib_a.active, Some(natal));
 
     // Rapikan: hapus profil uji di server.
+    api.delete_profile(&id).unwrap();
+}
+
+#[test]
+fn backgrounds_travel_through_the_server() {
+    let Some((base, token)) = server() else {
+        return;
+    };
+    let api = HttpApi::new(&base, Some(token));
+    let account = api.me().expect("token uji tidak berlaku").id;
+    let a = TempDir::new("bg-a");
+    let b = TempDir::new("bg-b");
+    let sync = |dir: &TempDir| {
+        let mut engine = Engine::new(&dir.0, &account, None, Vec::new());
+        run(&mut engine, &api);
+        let report = engine.report().clone();
+        assert_eq!(report.stop, None, "{report:?}");
+        assert!(report.problems.is_empty(), "{report:?}");
+    };
+    let transfer = |dir: &TempDir| {
+        let mut transfers = Transfers::new(&dir.0, &account);
+        for _ in 0..500 {
+            match transfers.step(&api).expect("pemindahan gagal") {
+                Work::Idle => return,
+                Work::Problem(problem) => panic!("{problem}"),
+                _ => {}
+            }
+        }
+        panic!("pemindahan tidak selesai");
+    };
+
+    // A: gambar untuk lagu pertama dan video latar umum yang lebih besar dari
+    // dua potongan unggahan.
+    let opened = Store::open(&a.0).unwrap();
+    let id = opened.store.id().to_owned();
+    let profile_a = opened.store.path().parent().unwrap().to_owned();
+    let mut library = opened.library;
+    let mut image = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    image.extend((0..50_000u32).map(|i| (i % 253) as u8));
+    let mut video = vec![0, 0, 0, 0x20];
+    video.extend_from_slice(b"ftypisom");
+    video.extend((0..9_000_000u32).map(|i| (i % 249) as u8));
+    let folder = background::folder(&profile_a);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("Salib uji.jpg"), &image).unwrap();
+    fs::write(folder.join("Natal uji.mp4"), &video).unwrap();
+    let song = library
+        .items
+        .iter()
+        .find(|i| i.kind == Kind::Song)
+        .unwrap()
+        .id;
+    library.set_item_background(song, Some("Salib uji.jpg".into()));
+    library.background_image = Some("Natal uji.mp4".into());
+    opened.store.save(&library).unwrap();
+    drop(opened.store);
+    sync(&a);
+    transfer(&a);
+    sync(&a);
+
+    // B mengunduh profil, catatan galeri, lalu berkasnya.
+    sync(&b);
+    let profile_b = b.0.join("profiles").join(&id);
+    let opened = Store::open_profile(&b.0, &id).unwrap();
+    assert_eq!(
+        opened.library.background_image.as_deref(),
+        Some("Natal uji.mp4")
+    );
+    assert_eq!(
+        opened.library.item(song).unwrap().background.as_deref(),
+        Some("Salib uji.jpg")
+    );
+    assert_eq!(opened.store.pending_backgrounds().unwrap().len(), 2);
+    drop(opened);
+    transfer(&b);
+    assert_eq!(
+        background::list(&profile_b),
+        ["Natal uji.mp4", "Salib uji.jpg"]
+    );
+    let folder_b = background::folder(&profile_b);
+    assert_eq!(fs::read(folder_b.join("Salib uji.jpg")).unwrap(), image);
+    assert_eq!(fs::read(folder_b.join("Natal uji.mp4")).unwrap(), video);
+
+    // B menghapus gambar; A ikut kehilangan gambar itu.
+    let opened = Store::open_profile(&b.0, &id).unwrap();
+    background::remove(&profile_b, "Salib uji.jpg").unwrap();
+    opened.store.forget_background("Salib uji.jpg").unwrap();
+    drop(opened);
+    sync(&b);
+    sync(&a);
+    assert_eq!(background::list(&profile_a), ["Natal uji.mp4"]);
+    let library = Store::open_profile(&a.0, &id).unwrap().library;
+    assert_eq!(library.item(song).unwrap().background, None);
+
     api.delete_profile(&id).unwrap();
 }
 

@@ -37,6 +37,8 @@ pub const BACKGROUNDS_DIR: &str = "backgrounds";
 const THUMBS_DIR: &str = "thumbs";
 /// Folder gambar diam video di dalam folder latar.
 const POSTERS_DIR: &str = "posters";
+/// Folder unduhan latar dari server yang belum selesai, di dalam folder latar.
+pub(crate) const DOWNLOADS_DIR: &str = ".unduh";
 /// Ekstensi video yang bisa ditambahkan. Di nama latar ekstensinya selalu
 /// huruf kecil. MPG dan AVI umum di latar EasyWorship lama; codec di dalamnya
 /// beragam, jadi hanya yang bisa dibuka Windows yang lolos (aplikasi menolak
@@ -292,6 +294,45 @@ pub fn remove(profile_dir: &Path, name: &str) -> Result<(), String> {
         let _ = fs::remove_file(poster_path(&dir, name));
     }
     Ok(())
+}
+
+/// Memberi nama lain pada latar beserta gambar kecil dan gambar diamnya.
+/// Berkas yang tidak ada dilewati.
+pub(crate) fn rename(profile_dir: &Path, from: &str, to: &str) -> Result<(), String> {
+    check_name(from)?;
+    check_name(to)?;
+    let dir = folder(profile_dir);
+    match fs::rename(dir.join(from), dir.join(to)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Latar {from} tidak bisa diberi nama {to}: {e}")),
+    }
+    let _ = fs::rename(thumb_path(&dir, from), thumb_path(&dir, to));
+    if is_video(from) {
+        let _ = fs::rename(poster_path(&dir, from), poster_path(&dir, to));
+    }
+    Ok(())
+}
+
+/// Membuang gambar kecil dan gambar diam latar `name`, misalnya setelah
+/// isinya diganti versi dari komputer lain. Keduanya dibuat lagi saat perlu.
+pub(crate) fn forget_previews(profile_dir: &Path, name: &str) {
+    if !valid_name(name) {
+        return;
+    }
+    let dir = folder(profile_dir);
+    let _ = fs::remove_file(thumb_path(&dir, name));
+    if is_video(name) {
+        let _ = fs::remove_file(poster_path(&dir, name));
+    }
+}
+
+/// `name` dengan nomor, misalnya "Salib.jpg" menjadi "Salib (2).jpg". Nama
+/// yang panjang dipotong supaya tetap sah.
+pub(crate) fn numbered(name: &str, number: u32) -> String {
+    let (stem, ext) = split_name(name);
+    let stem: String = stem.chars().take(STEM_MAX).collect();
+    format!("{} ({number}).{ext}", stem.trim_end())
 }
 
 /// Menyalin latar `name` dari satu profil ke profil lain, misalnya saat

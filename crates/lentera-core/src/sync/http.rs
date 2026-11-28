@@ -10,8 +10,8 @@ use ureq::{
 };
 
 use super::{
-    Api, ApiError, CodeSent, ProfilePut, RemoteAccount, RemoteProfile, SyncRequest, SyncResponse,
-    Verified,
+    Api, ApiError, BlobStatus, CodeSent, ProfilePut, RemoteAccount, RemoteProfile, SyncRequest,
+    SyncResponse, Verified,
 };
 
 /// Jawaban terbesar yang dibaca: satu halaman sinkron sekitar 4 MB.
@@ -23,6 +23,8 @@ pub struct HttpApi {
     base: String,
     token: Option<String>,
     agent: Agent,
+    /// Untuk potongan berkas latar, yang bisa lama di internet lambat.
+    transfer: Agent,
 }
 
 impl HttpApi {
@@ -34,10 +36,18 @@ impl HttpApi {
             .user_agent(format!("Lentera/{}", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
+        let transfer: Agent = Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_global(Some(Duration::from_secs(300)))
+            .http_status_as_error(false)
+            .user_agent(format!("Lentera/{}", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
         Self {
             base: base.trim_end_matches('/').into(),
             token,
             agent,
+            transfer,
         }
     }
 
@@ -133,6 +143,54 @@ impl Api for HttpApi {
 
     fn sync(&self, id: &str, request: &SyncRequest) -> Result<SyncResponse, ApiError> {
         self.post(&format!("/v1/profiles/{id}/sync"), request)
+    }
+
+    fn begin_blob(&self, sha256: &str, size: u64, kind: &str) -> Result<BlobStatus, ApiError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            sha256: &'a str,
+            size: u64,
+            kind: &'a str,
+        }
+        self.post("/v1/blobs", &Body { sha256, size, kind })
+    }
+
+    fn put_blob(&self, sha256: &str, offset: u64, chunk: &[u8]) -> Result<BlobStatus, ApiError> {
+        let url = self.url(&format!("/v1/blobs/{sha256}?offset={offset}"));
+        let response = self
+            .with_token(self.transfer.put(url))
+            .content_type("application/octet-stream")
+            .send(chunk);
+        read(response)
+    }
+
+    fn get_background(
+        &self,
+        profile: &str,
+        sha256: &str,
+        offset: u64,
+        len: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let url = self.url(&format!("/v1/profiles/{profile}/backgrounds/{sha256}"));
+        let end = offset + len.max(1) - 1;
+        let response = self
+            .with_token(self.transfer.get(url))
+            .header("Range", format!("bytes={offset}-{end}"))
+            .call()
+            .map_err(ApiError::offline)?;
+        let status = response.status();
+        // 200 berarti server mengirim seluruh berkas; hanya cocok bila
+        // memang diminta dari awal.
+        if status == StatusCode::PARTIAL_CONTENT || (status == StatusCode::OK && offset == 0) {
+            let mut body = response.into_body();
+            return body
+                .with_config()
+                .limit(len)
+                .read_to_vec()
+                .map_err(ApiError::offline);
+        }
+        let (status, text) = body(Ok(response))?;
+        Err(error(status, &text, None))
     }
 }
 

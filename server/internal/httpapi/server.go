@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/jefthah/lentera/server/internal/library"
 	"github.com/jefthah/lentera/server/internal/mail"
 	"github.com/jefthah/lentera/server/internal/ratelimit"
+	"github.com/jefthah/lentera/server/internal/storage"
 )
 
 const (
@@ -27,6 +31,11 @@ const (
 	maximumRequestBytes = 1 << 20
 	// MaximumSyncBytes bounds one sync request. The app splits larger uploads.
 	MaximumSyncBytes = 16 << 20
+	// uploadsAtOnce bounds how many background chunks the server holds in memory at once.
+	uploadsAtOnce = 4
+	// transferTime is how long one background chunk may take to arrive or to be sent, for slow
+	// connections. Other requests keep the server's 120 seconds.
+	transferTime = 10 * time.Minute
 )
 
 // developmentLoginCodeSecret keys stored codes when no secret is configured (tests and local).
@@ -38,6 +47,8 @@ type Settings struct {
 	LoginCodeSecret string
 	// Mailer sends sign-in codes. Nil writes them to the log.
 	Mailer mail.Mailer
+	// Storage keeps background files. Nil turns background uploads and downloads off.
+	Storage *storage.Store
 }
 
 // Server implements the API on top of PostgreSQL.
@@ -46,7 +57,9 @@ type Server struct {
 	logger  *slog.Logger
 	auth    *auth.Service
 	library *library.Store
+	storage *storage.Store
 	limiter *ratelimit.Limiter
+	uploads chan struct{}
 }
 
 // NewServer creates the API implementation.
@@ -65,7 +78,9 @@ func NewServer(pool *pgxpool.Pool, logger *slog.Logger, settings Settings) *Serv
 		logger:  logger,
 		auth:    auth.NewService(pool, mailer, []byte(secret)),
 		library: library.NewStore(pool),
+		storage: settings.Storage,
 		limiter: ratelimit.New(),
+		uploads: make(chan struct{}, uploadsAtOnce),
 	}
 }
 
@@ -87,6 +102,9 @@ func NewHandler(s *Server) http.Handler {
 	mux.HandleFunc("PUT /v1/profiles/{id}", s.signedIn(s.putProfile))
 	mux.HandleFunc("DELETE /v1/profiles/{id}", s.signedIn(s.deleteProfile))
 	mux.HandleFunc("POST /v1/profiles/{id}/sync", s.signedIn(s.sync))
+	mux.HandleFunc("POST /v1/blobs", s.signedIn(s.beginBlob))
+	mux.HandleFunc("PUT /v1/blobs/{sha256}", s.signedIn(s.writeBlob))
+	mux.HandleFunc("GET /v1/profiles/{id}/backgrounds/{sha256}", s.signedIn(s.downloadBackground))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Alamat API tidak ditemukan.", "")
 	})
@@ -235,6 +253,127 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, account auth.Accou
 	writeJSON(w, http.StatusOK, response)
 }
 
+// beginBlob announces a background file the app is about to upload, or asks how much of it the
+// server already has.
+func (s *Server) beginBlob(w http.ResponseWriter, r *http.Request, account auth.Account, _ string) {
+	var body struct {
+		SHA256 string `json:"sha256"`
+		Size   int64  `json:"size"`
+		Kind   string `json:"kind"`
+	}
+	if !decode(w, r, &body) || !s.storageReady(w) {
+		return
+	}
+	if !s.allow(w, fmt.Sprintf("blob:%d", account.ID), 600, time.Minute) {
+		return
+	}
+
+	status, err := s.storage.Begin(r.Context(), account.ID, body.SHA256, body.Size, body.Kind)
+	if err != nil {
+		s.storageFailure(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+// writeBlob appends one chunk (the raw request body) at ?offset= to a background upload.
+func (s *Server) writeBlob(w http.ResponseWriter, r *http.Request, account auth.Account, _ string) {
+	if !s.storageReady(w) {
+		return
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "Posisi potongan (offset) tidak valid.", "offset")
+		return
+	}
+	if !s.allow(w, fmt.Sprintf("blob:%d", account.ID), 600, time.Minute) {
+		return
+	}
+	select {
+	case s.uploads <- struct{}{}:
+		defer func() { <-s.uploads }()
+	case <-r.Context().Done():
+		return
+	}
+
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
+	chunk, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Potongan unggahan terlalu besar.", "")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "bad_request", "Potongan unggahan terputus. Coba lagi.", "")
+		return
+	}
+
+	status, err := s.storage.Write(r.Context(), account.ID, r.PathValue("sha256"), offset, chunk)
+	if err != nil {
+		s.storageFailure(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+// downloadBackground sends the file of a background in the profile's gallery. It supports Range,
+// so apps download large videos in parts and resume after a break.
+func (s *Server) downloadBackground(w http.ResponseWriter, r *http.Request, account auth.Account, _ string) {
+	if !s.storageReady(w) {
+		return
+	}
+	if !s.allow(w, fmt.Sprintf("download:%d", account.ID), 600, time.Minute) {
+		return
+	}
+	sha := r.PathValue("sha256")
+	owner, err := s.library.BackgroundFile(r.Context(), account.ID, r.PathValue("id"), sha)
+	if err != nil {
+		s.libraryFailure(w, r, err)
+		return
+	}
+	file, err := s.storage.Open(owner, sha)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeError(w, http.StatusNotFound, "background_not_found", "Berkas latar ini tidak ada di server.", "")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("ETag", `"`+strings.ToLower(sha)+`"`)
+	http.ServeContent(w, r, "", info.ModTime(), file)
+}
+
+func (s *Server) storageReady(w http.ResponseWriter) bool {
+	if s.storage == nil {
+		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "Server ini belum menyimpan latar gambar dan video.", "")
+		return false
+	}
+
+	return true
+}
+
+func (s *Server) storageFailure(w http.ResponseWriter, r *http.Request, err error) {
+	var failure *storage.Error
+	if !errors.As(err, &failure) {
+		s.serverError(w, r, err)
+		return
+	}
+	if failure.Code == "server_full" {
+		s.logger.WarnContext(r.Context(), "disk server hampir penuh; unggahan latar ditolak")
+	}
+	writeError(w, failure.Status, failure.Code, failure.Message, failure.Field)
+}
+
 // signedIn resolves the bearer token before calling next.
 func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, auth.Account, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -327,8 +466,11 @@ func withSafeguards(next http.Handler, logger *slog.Logger) http.Handler {
 		recorder.Header().Set("X-Content-Type-Options", "nosniff")
 		recorder.Header().Set("Cache-Control", "no-store")
 		limit := int64(maximumRequestBytes)
-		if strings.HasSuffix(r.URL.Path, "/sync") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sync"):
 			limit = MaximumSyncBytes
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/blobs/"):
+			limit = storage.ChunkMax
 		}
 		r.Body = http.MaxBytesReader(recorder, r.Body, limit)
 
@@ -347,6 +489,9 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
 }
+
+// Unwrap lets http.ResponseController reach the connection, to give transfers more time.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func accountBody(account auth.Account) map[string]any {
 	return map[string]any{"id": account.ID, "email": account.Email}

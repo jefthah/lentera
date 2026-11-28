@@ -389,6 +389,8 @@ struct App {
     account: RefCell<Option<akun::Account>>,
     sync_timer: Timer,
     sync_busy_timer: Timer,
+    /// Menunda pemindahan berkas latar selama video diputar.
+    transfer_timer: Timer,
     /// Layar masuk lagi yang sedang terbuka.
     relogin: RefCell<Option<Rc<akun::Login>>>,
     /// Referensi ke diri sendiri untuk callback timer dan thread latar.
@@ -464,6 +466,7 @@ impl App {
             account: RefCell::default(),
             sync_timer: Timer::default(),
             sync_busy_timer: Timer::default(),
+            transfer_timer: Timer::default(),
             relogin: RefCell::default(),
             me: me.clone(),
             _lock: lock,
@@ -2563,8 +2566,12 @@ impl App {
             (caption, name, st.output_visible && !st.blackout)
         };
         self.ui.set_live_caption(caption.into());
-        // Video hanya diputar saat proyektor terbuka dan tidak digelapkan.
-        let video = name.filter(|name| showing && background::is_video(name));
+        // Video hanya diputar saat proyektor terbuka dan tidak digelapkan,
+        // dan bila berkasnya sudah ada (latar dari akun bisa masih diunduh).
+        let dir = self.profile_dir();
+        let video = name.filter(|name| {
+            showing && background::is_video(name) && background::folder(&dir).join(name).is_file()
+        });
         let has = picture.is_some();
         if !self.play_video(video) {
             let image = picture.unwrap_or_default();
@@ -2655,12 +2662,22 @@ impl App {
         }
     }
 
+    /// Latar `name` belum ada di folder profil yang tersambung ke akun: bisa
+    /// masih diunduh, atau catatannya belum datang dari komputer lain.
+    /// Pilihannya tidak dilepas, karena akan ikut terkirim ke akun; untuk
+    /// sementara layar memakai latar umum atau warna.
+    fn background_may_arrive(&self, name: &str) -> bool {
+        let dir = self.profile_dir();
+        self.state.borrow().store.linked() && !background::folder(&dir).join(name).exists()
+    }
+
     /// Gambar latar umum. Gambar yang hilang atau rusak dilepas: latar umum
     /// kembali ke warna, dengan pesan.
     fn general_picture(&self) -> Option<Image> {
         let name = self.state.borrow().library.background_image.clone()?;
         match self.picture(&name) {
             Ok(image) => Some(image),
+            Err(_) if self.background_may_arrive(&name) => None,
             Err(e) => {
                 self.state.borrow_mut().library.background_image = None;
                 self.persist();
@@ -2682,6 +2699,7 @@ impl App {
         if let (Some(id), Some(name)) = (id, own) {
             match self.picture(&name) {
                 Ok(image) => return Some(image),
+                Err(_) if self.background_may_arrive(&name) => {}
                 Err(e) => {
                     self.state
                         .borrow_mut()
@@ -2774,27 +2792,51 @@ impl App {
         self.ui
             .set_bg_item_title(item_title.unwrap_or_default().into());
         self.ui.set_bg_item_own(current.is_some());
-        let names = background::list(&dir);
+        let mut names = background::list(&dir);
+        // Latar dari akun yang belum selesai diunduh ikut tampil.
+        let pending: Vec<String> = self
+            .state
+            .borrow()
+            .store
+            .pending_backgrounds()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        let pending_keys: Vec<String> = pending.iter().map(|n| n.to_lowercase()).collect();
+        let here: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        let missing: Vec<String> = pending
+            .iter()
+            .filter(|name| !here.contains(&name.to_lowercase()))
+            .cloned()
+            .collect();
+        names.extend(missing.iter().cloned());
+        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
         let mut thumbs = self.bg_thumbs.borrow_mut();
         thumbs.retain(|name, _| names.contains(name));
         let tiles: Vec<BackgroundTile> = names
             .iter()
             .map(|name| {
-                let picture = thumbs
-                    .entry(name.clone())
-                    .or_insert_with(|| {
-                        ensure_poster(&dir, name);
-                        background::thumbnail(&dir, name)
-                            .map(to_image)
-                            .unwrap_or_default()
-                    })
-                    .clone();
+                let picture = if missing.contains(name) {
+                    Image::default()
+                } else {
+                    thumbs
+                        .entry(name.clone())
+                        .or_insert_with(|| {
+                            ensure_poster(&dir, name);
+                            background::thumbnail(&dir, name)
+                                .map(to_image)
+                                .unwrap_or_default()
+                        })
+                        .clone()
+                };
                 BackgroundTile {
                     name: name.into(),
                     label: background::label(name).into(),
                     picture,
                     on: current.as_deref() == Some(name),
                     video: background::is_video(name),
+                    pending: pending_keys.contains(&name.to_lowercase()),
                 }
             })
             .collect();
@@ -2967,6 +3009,10 @@ impl App {
         let Some(adding) = self.adding.borrow_mut().take() else {
             return;
         };
+        // Latar baru diunggah ke akun sedikit demi sedikit.
+        if !adding.added.is_empty() {
+            self.transfer_now();
+        }
         // Satu gambar yang dipilih langsung dipakai sebagai latar, untuk
         // materi atau latar umum sesuai galeri tempat menambahkannya. Bila
         // profil sudah berganti, gambarnya ada di profil lama.
@@ -3063,6 +3109,11 @@ impl App {
             self.status(&e, false);
             return;
         }
+        // Ikut terhapus di komputer lain lewat akun.
+        let forgotten = self.state.borrow().store.forget_background(name);
+        if let Err(e) = forgotten {
+            self.status(&e, false);
+        }
         self.bg_thumbs.borrow_mut().remove(name);
         self.pictures.borrow_mut().remove(name);
         let changed = {
@@ -3079,6 +3130,7 @@ impl App {
         }
         self.refresh_background_tiles();
         self.status(&format!("Latar {} dihapus.", background_label(name)), true);
+        self.sync_now();
     }
 
     /// Memilih materi pertama di susunan, atau di pustaka bila susunan kosong.

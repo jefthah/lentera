@@ -14,7 +14,7 @@ go run ./cmd/lentera-server migrate up
 go run ./cmd/lentera-server
 ```
 
-API berjalan di `http://127.0.0.1:8310`. Tanpa `RESEND_API_KEY`, kode masuk tidak dikirim lewat email tetapi ditulis ke log server. Variabel environment lain ada di [.env.example](.env.example). Tanpa Docker, isi `DATABASE_URL` dengan alamat PostgreSQL yang sudah ada.
+API berjalan di `http://127.0.0.1:8310`. Tanpa `RESEND_API_KEY`, kode masuk tidak dikirim lewat email tetapi ditulis ke log server. Berkas latar yang diunggah disimpan di folder `data/` (`STORAGE_DIR`). Variabel environment lain ada di [.env.example](.env.example). Tanpa Docker, isi `DATABASE_URL` dengan alamat PostgreSQL yang sudah ada.
 
 | Perintah | Fungsi |
 |---|---|
@@ -52,10 +52,10 @@ Lalu jalankan:
 
 ```bash
 LENTERA_TEST_SERVER=http://127.0.0.1:8310 LENTERA_TEST_TOKEN="$(cat token.txt)" \
-  cargo test -p lentera-core --features http --test server
+  cargo test -p lentera-core --features http --test server -- --test-threads=1
 ```
 
-Tanpa kedua variabel itu, uji ini dilewati.
+Tanpa kedua variabel itu, uji ini dilewati. `--test-threads=1` wajib, karena semua uji memakai akun yang sama dan setiap uji menghapus profilnya sendiri di akhir.
 
 ## Isi folder
 
@@ -65,6 +65,7 @@ Tanpa kedua variabel itu, uji ini dilewati.
 | `internal/auth` | Kode email 6 digit (HMAC, 10 menit, 5 percobaan) dan sesi perangkat 180 hari |
 | `internal/library` | Profil, peran, dan sinkron: revisi per profil, cursor, dan aturan "perubahan terbaru menang" |
 | `internal/httpapi` | Endpoint `/v1/...`, token Bearer, batas ukuran, dan batas laju |
+| `internal/storage` | Berkas latar di disk: unggahan per potongan, kuota per akun, dan pembersihan berkas yang tidak dipakai |
 | `internal/database` | Koneksi dan migrasi; skema di `migrations/` |
 | `internal/mail` | Email kode lewat Resend, atau ke log bila belum ada kunci |
 | `internal/config` | Variabel environment |
@@ -73,6 +74,6 @@ Tanpa kedua variabel itu, uji ini dilewati.
 
 ## Di production
 
-Wajib: `APP_ENV=production`, `DATABASE_URL`, `LOGIN_CODE_SECRET` (minimal 32 karakter), `RESEND_API_KEY`, dan `MAIL_FROM` dengan domain yang sudah diverifikasi di Resend. Server mendengarkan di alamat lokal (`HTTP_ADDR`) dan diharapkan berada di belakang Caddy yang menangani HTTPS. Alamat IP perangkat dibaca dari `X-Forwarded-For` hanya bila koneksi datang dari alamat lokal/privat. Batas laju disimpan di memori, jadi jalankan satu proses saja.
+Wajib: `APP_ENV=production`, `DATABASE_URL`, `LOGIN_CODE_SECRET` (minimal 32 karakter), `RESEND_API_KEY`, dan `MAIL_FROM` dengan domain yang sudah diverifikasi di Resend. Berkas latar disimpan di `STORAGE_DIR` (di image Docker: `/data`). `BACKGROUND_QUOTA_GB` (bawaan 10) membatasi ruang latar per akun, dan `STORAGE_MIN_FREE_GB` (bawaan 20) adalah ruang disk yang harus tetap kosong. Server mendengarkan di alamat lokal (`HTTP_ADDR`) dan diharapkan berada di belakang Caddy yang menangani HTTPS. Alamat IP perangkat dibaca dari `X-Forwarded-For` hanya bila koneksi datang dari alamat lokal/privat. Batas laju disimpan di memori, jadi jalankan satu proses saja.
 
 Image Docker, compose production, skrip deploy dan cadangan, contoh situs Caddy, dan langkah-langkahnya ada di [deploy/](deploy/README.md). `lentera-server health` memeriksa API yang sedang berjalan dan dipakai sebagai health check container.

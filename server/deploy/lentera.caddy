@@ -5,9 +5,11 @@
 #   sudo systemctl reload caddy
 #
 # Caddy mengurus sertifikat HTTPS dan menulis X-Forwarded-For, yang dibaca
-# server untuk batas laju per alamat IP.
+# server untuk batas laju per alamat IP. Berkas latar (JPEG dan video) sudah
+# terkompresi dan diunduh per bagian (Range), jadi tidak dikompresi ulang.
 api.example.org {
-	encode zstd gzip
+	@bukan_latar not path /v1/profiles/*/backgrounds/*
+	encode @bukan_latar zstd gzip
 	reverse_proxy 127.0.0.1:8310
 	header {
 		Strict-Transport-Security "max-age=31536000"

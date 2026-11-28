@@ -9,7 +9,8 @@
 //!   dibuat Lentera versi lama juga terdeteksi, karena versi itu tetap
 //!   memperbarui `updated_at`;
 //! - kunci `meta`: akun pemilik sambungan, cursor server, dan waktu nama /
-//!   susunan / latar terakhir yang sudah sama dengan server.
+//!   susunan / latar terakhir yang sudah sama dengan server;
+//! - tabel `background_files`: galeri latar (lihat `gallery.rs`).
 //!
 //! Semuanya tambahan pada skema 2, jadi profil tetap bisa dibuka Lentera 0.5
 //! dan 0.6.
@@ -22,11 +23,13 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    MAX_SERVICE_ITEMS, RemoteItem, RemoteProfile, RemoteSavedService, RemoteService, RemoteSettings,
+    MAX_SERVICE_ITEMS, RemoteBackground, RemoteItem, RemoteProfile, RemoteSavedService,
+    RemoteService, RemoteSettings,
 };
+use crate::background;
 use crate::store::{
-    self, BACKGROUND_AT, NAME_AT, PROFILE_DB, PROFILES_DIR, SCHEMA, SCHEMA_VERSION, SERVICE_AT,
-    SERVICES,
+    self, BACKGROUND_AT, BACKGROUND_FILES, NAME_AT, PROFILE_DB, PROFILES_DIR, SCHEMA,
+    SCHEMA_VERSION, SERVICE_AT, SERVICES,
 };
 
 /// Akun yang menyambungkan profil ini ke server; kosong bila belum.
@@ -38,7 +41,15 @@ const CURSOR: &str = "sync_cursor";
 const STATE: &str = "sync_state";
 const NAME_SYNCED: &str = "name_synced";
 const SERVICE_SYNCED: &str = "service_synced";
-const BACKGROUND_SYNCED: &str = "background_synced";
+pub(super) const BACKGROUND_SYNCED: &str = "background_synced";
+/// `1` bila server sudah menyimpan latar profil ini (Lentera 0.9) dan latar
+/// yang dipilih sebelumnya sudah ditandai untuk dikirim. Sebelum itu, latar
+/// kosong dari server tidak menghapus latar di sini.
+const BACKGROUNDS_READY: &str = "backgrounds_ready";
+/// `1` bila akun ini hanya bisa melihat profil ini.
+const READ_ONLY: &str = "sync_read_only";
+/// Kunci di [`Page::known`] untuk latar umum.
+pub(super) const SETTINGS_KEY: &str = "";
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS synced (
@@ -87,15 +98,33 @@ pub(crate) struct Page<'a> {
     pub service: Option<&'a RemoteService>,
     pub settings: Option<&'a RemoteSettings>,
     pub services: &'a [RemoteSavedService],
+    /// Nama dan `updated_at` latar galeri yang dikirim.
+    pub sent_backgrounds: &'a [(String, i64)],
+    /// Galeri dari server; `None` bila server belum menyimpan latar.
+    pub backgrounds: Option<&'a [RemoteBackground]>,
+    /// Halaman terakhir jawaban ini.
+    pub last: bool,
+    /// `uid` materi (dan [`SETTINGS_KEY`]) yang latarnya sudah dikirim server
+    /// di putaran ini, sebelum profil ini siap memakai latar dari server.
+    pub known: Option<&'a HashSet<String>>,
     pub cursor: i64,
+}
+
+/// Akibat [`SyncDb::apply`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Applied {
+    /// Isi pustaka berubah.
+    pub library: bool,
+    /// Galeri latar berubah.
+    pub backgrounds: bool,
 }
 
 /// Koneksi ke basis data satu profil khusus untuk sinkron. Tidak mencatat
 /// waktu buka dan tidak membuat cadangan, tidak seperti
 /// [`Store::open_profile`](crate::Store::open_profile).
 pub(crate) struct SyncDb {
-    conn: Connection,
-    path: PathBuf,
+    pub(super) conn: Connection,
+    pub(super) path: PathBuf,
 }
 
 impl SyncDb {
@@ -113,7 +142,7 @@ impl SyncDb {
         Ok(Self { conn, path })
     }
 
-    fn err(&self, e: rusqlite::Error) -> String {
+    pub(super) fn err(&self, e: rusqlite::Error) -> String {
         store::db_error(&self.path, e)
     }
 
@@ -185,12 +214,35 @@ impl SyncDb {
         self.set(STATE, state)
     }
 
+    /// Server sudah menyimpan latar profil ini.
+    pub fn backgrounds_ready(&self) -> Result<bool, String> {
+        Ok(self.text(BACKGROUNDS_READY)? == "1")
+    }
+
+    pub fn set_read_only(&self, read_only: bool) -> Result<(), String> {
+        if self.read_only()? == read_only {
+            return Ok(());
+        }
+        self.set(READ_ONLY, if read_only { "1" } else { "" })
+    }
+
+    /// Akun ini hanya bisa melihat profil ini (menurut sinkron terakhir).
+    pub fn read_only(&self) -> Result<bool, String> {
+        Ok(self.text(READ_ONLY)? == "1")
+    }
+
     /// Mulai ulang dari nol: server lebih lama daripada perangkat (misalnya
     /// dipulihkan dari cadangan), jadi semua isi lokal dikirim ulang.
     pub fn reset(&self) -> Result<(), String> {
         let tx = self.conn.unchecked_transaction().map_err(|e| self.err(e))?;
         tx.execute("DELETE FROM synced", [])
             .map_err(|e| self.err(e))?;
+        // Galeri dikirim lagi, dan berkasnya diperiksa lagi di server.
+        tx.execute(
+            "UPDATE background_files SET synced_at = NULL, uploaded = 0",
+            [],
+        )
+        .map_err(|e| self.err(e))?;
         for key in [SERVICE_SYNCED, BACKGROUND_SYNCED] {
             store::set_meta(&tx, key, "-1").map_err(|e| self.err(e))?;
         }
@@ -223,7 +275,8 @@ impl SyncDb {
             || services > 0
             || info.name_at != info.name_synced
             || self.dirty_service(&HashSet::new())?.is_some()
-            || self.dirty_settings()?.is_some())
+            || self.dirty_settings()?.is_some()
+            || (self.backgrounds_ready()? && !self.dirty_backgrounds(1)?.is_empty()))
     }
 
     /// Materi yang belum terkirim, paling banyak `limit` materi dan sekitar
@@ -237,7 +290,8 @@ impl SyncDb {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT i.uid, i.kind, i.title, i.content, i.created_at, i.updated_at, i.deleted_at
+                "SELECT i.uid, i.kind, i.title, i.content, i.created_at, i.updated_at, i.deleted_at,
+                     i.background
                  FROM items i LEFT JOIN synced s ON s.uid = i.uid
                  WHERE s.updated_at IS NULL OR s.updated_at <> i.updated_at
                  ORDER BY i.id",
@@ -261,6 +315,10 @@ impl SyncDb {
                 created_at: row.get(4).map_err(|e| self.err(e))?,
                 updated_at: row.get(5).map_err(|e| self.err(e))?,
                 deleted_at: row.get(6).map_err(|e| self.err(e))?,
+                background: row
+                    .get::<_, Option<String>>(7)
+                    .map_err(|e| self.err(e))?
+                    .filter(|name| background::valid_name(name)),
             };
             if skip.contains(&item.id) {
                 continue;
@@ -370,15 +428,16 @@ impl SyncDb {
         Ok(services)
     }
 
-    /// Warna latar umum bila belum terkirim. Gambar latar tidak ikut: gambar
-    /// belum disinkron.
+    /// Latar umum (warna dan gambar/video dari galeri) bila belum terkirim.
     pub fn dirty_settings(&self) -> Result<Option<RemoteSettings>, String> {
         let at = self.number(BACKGROUND_AT)?;
         if at == 0 || at == self.number(BACKGROUND_SYNCED)? {
             return Ok(None);
         }
+        let image = self.text("background_image")?;
         Ok(Some(RemoteSettings {
             background: self.number("background")?,
+            background_image: Some(image).filter(|name| background::valid_name(name)),
             updated_at: at,
         }))
     }
@@ -388,8 +447,9 @@ impl SyncDb {
     ///
     /// Perubahan lokal yang dibuat selama permintaan berjalan (lebih baru
     /// daripada versi dari server) dipertahankan dan dikirim berikutnya.
-    pub fn apply(&self, page: &Page) -> Result<bool, String> {
+    pub fn apply(&self, page: &Page) -> Result<Applied, String> {
         let err = |e| self.err(e);
+        let ready = self.backgrounds_ready()?;
         let tx = self.conn.unchecked_transaction().map_err(err)?;
         let mut changed = false;
         {
@@ -408,21 +468,23 @@ impl SyncDb {
             }
             let mut find = tx
                 .prepare(
-                    "SELECT i.id, i.updated_at, s.updated_at
+                    "SELECT i.id, i.updated_at, s.updated_at, i.background
                      FROM items i LEFT JOIN synced s ON s.uid = i.uid WHERE i.uid = ?1",
                 )
                 .map_err(err)?;
             let mut update = tx
                 .prepare(
                     "UPDATE items SET kind = ?2, title = ?3, content = ?4, created_at = ?5,
-                         updated_at = ?6, deleted_at = ?7
+                         updated_at = ?6, deleted_at = ?7, background = ?8
                      WHERE id = ?1",
                 )
                 .map_err(err)?;
             let mut insert = tx
                 .prepare(
-                    "INSERT INTO items (id, uid, kind, title, content, created_at, updated_at, deleted_at)
-                     VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM items), ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "INSERT INTO items
+                         (id, uid, kind, title, content, created_at, updated_at, deleted_at, background)
+                     VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM items),
+                         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 )
                 .map_err(err)?;
             // Materi yang dihapus di perangkat lain dilepas dari semua susunan
@@ -449,18 +511,31 @@ impl SyncDb {
                     Some(_) => ("", ""),
                     None => (item.title.as_str(), item.content.as_str()),
                 };
-                let local: Option<(i64, i64, Option<i64>)> = find
+                let remote_background = item
+                    .background
+                    .as_deref()
+                    .filter(|name| item.deleted_at.is_none() && background::valid_name(name));
+                let local: Option<(i64, i64, Option<i64>, Option<String>)> = find
                     .query_row([&item.id], |row| {
-                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                     })
                     .optional()
                     .map_err(err)?;
                 match local {
-                    Some((_, at, synced_at)) if synced_at != Some(at) && at > item.updated_at => {
+                    Some((_, at, synced_at, _))
+                        if synced_at != Some(at) && at > item.updated_at =>
+                    {
                         // Diubah lagi di sini setelah versi server ini dibuat.
                         continue;
                     }
-                    Some((id, ..)) => {
+                    Some((id, _, _, local_background)) => {
+                        // Sebelum server menyimpan latar, latar kosong dari
+                        // server berarti "tidak tahu", bukan "latar umum".
+                        let background = if ready || item.deleted_at.is_some() {
+                            remote_background.map(str::to_owned)
+                        } else {
+                            remote_background.map(str::to_owned).or(local_background)
+                        };
                         update
                             .execute(params![
                                 id,
@@ -469,7 +544,8 @@ impl SyncDb {
                                 content,
                                 item.created_at,
                                 item.updated_at,
-                                item.deleted_at
+                                item.deleted_at,
+                                background
                             ])
                             .map_err(err)?;
                         if item.deleted_at.is_some() {
@@ -486,7 +562,8 @@ impl SyncDb {
                                 content,
                                 item.created_at,
                                 item.updated_at,
-                                item.deleted_at
+                                item.deleted_at,
+                                remote_background
                             ])
                             .map_err(err)?;
                     }
@@ -499,10 +576,63 @@ impl SyncDb {
         }
         changed |= self.apply_service(&tx, page)?;
         changed |= self.apply_services(&tx, page)?;
-        changed |= self.apply_settings(&tx, page)?;
+        changed |= self.apply_settings(&tx, page, ready)?;
+        let gallery = self.apply_backgrounds(
+            &tx,
+            page.sent_backgrounds,
+            page.backgrounds.unwrap_or_default(),
+            ready,
+        )?;
+        changed |= gallery.library;
+        if page.last && page.backgrounds.is_some() && !ready {
+            self.start_backgrounds(&tx, page.known)?;
+        }
         store::set_meta(&tx, CURSOR, &page.cursor.to_string()).map_err(err)?;
         tx.commit().map_err(err)?;
-        Ok(changed)
+        Ok(Applied {
+            library: changed,
+            backgrounds: gallery.gallery,
+        })
+    }
+
+    /// Server baru saja ketahuan menyimpan latar. Latar yang dipilih di sini
+    /// sebelumnya belum pernah sampai di server, jadi materi yang memakai
+    /// latar sendiri dan latar umum ditandai untuk dikirim lagi, kecuali yang
+    /// latarnya sudah datang dari server di putaran ini (`known`).
+    fn start_backgrounds(
+        &self,
+        tx: &Connection,
+        known: Option<&HashSet<String>>,
+    ) -> Result<(), String> {
+        let err = |e| self.err(e);
+        let empty = HashSet::new();
+        let known = known.unwrap_or(&empty);
+        let now = store::now_ms();
+        let uids = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT uid FROM items WHERE background IS NOT NULL AND deleted_at IS NULL",
+                )
+                .map_err(err)?;
+            stmt.query_map([], |row| row.get::<_, String>(0))
+                .map_err(err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?
+        };
+        let mut bump = tx
+            .prepare("UPDATE items SET updated_at = MAX(updated_at + 1, ?2) WHERE uid = ?1")
+            .map_err(err)?;
+        for uid in uids.iter().filter(|uid| !known.contains(*uid)) {
+            bump.execute(params![uid, now]).map_err(err)?;
+        }
+        let image = store::get_meta(tx, "background_image")
+            .map_err(err)?
+            .unwrap_or_default();
+        if !image.is_empty() && !known.contains(SETTINGS_KEY) {
+            let at = meta_number(tx, BACKGROUND_AT).map_err(err)?;
+            store::set_meta(tx, BACKGROUND_AT, &(at + 1).max(now).to_string()).map_err(err)?;
+        }
+        store::set_meta(tx, BACKGROUNDS_READY, "1").map_err(err)
     }
 
     fn apply_service(&self, tx: &Connection, page: &Page) -> Result<bool, String> {
@@ -659,7 +789,7 @@ impl SyncDb {
         Ok(changed)
     }
 
-    fn apply_settings(&self, tx: &Connection, page: &Page) -> Result<bool, String> {
+    fn apply_settings(&self, tx: &Connection, page: &Page, ready: bool) -> Result<bool, String> {
         let err = |e| self.err(e);
         let local_at = meta_number(tx, BACKGROUND_AT).map_err(err)?;
         if page.sent_settings == Some(local_at) {
@@ -674,6 +804,14 @@ impl SyncDb {
         }
         if (0..BACKGROUNDS).contains(&remote.background) {
             store::set_meta(tx, "background", &remote.background.to_string()).map_err(err)?;
+        }
+        let image = remote
+            .background_image
+            .as_deref()
+            .filter(|name| background::valid_name(name));
+        // Sebelum server menyimpan latar, gambar kosong berarti "tidak tahu".
+        if ready || image.is_some() {
+            store::set_meta(tx, "background_image", image.unwrap_or_default()).map_err(err)?;
         }
         let at = remote.updated_at.to_string();
         store::set_meta(tx, BACKGROUND_AT, &at).map_err(err)?;
@@ -725,6 +863,7 @@ pub(crate) fn create_remote_profile(
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA)?;
         tx.execute_batch(SERVICES)?;
+        tx.execute_batch(BACKGROUND_FILES)?;
         tx.execute_batch(TABLES)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let name_at = remote.name_updated_at.to_string();

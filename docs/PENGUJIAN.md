@@ -880,3 +880,43 @@ Belum diuji:
 - Klik mouse sungguhan pada baris menu susunan. Uji alur memanggil fungsinya langsung, dan baris menu memakai `ListView` di dalam `PopupWindow`.
 - Sinkron dengan server produksi, yang butuh deploy migrasi `00002_services` lebih dulu.
 - macOS (menunggu CI).
+
+## Latar di akun — 28 November 2026
+
+Belum dirilis. Gambar dan video latar ikut disinkron. Catatan galeri dikirim lewat field `backgrounds`, latar materi dan latar umum lewat `background` / `background_image`, dan berkasnya lewat `/v1/blobs` serta `/v1/profiles/{id}/backgrounds/{sha256}` (migrasi server `00003_backgrounds`). Diuji di komputer pengembangan yang sama.
+
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked -p lentera-core --all-features --lib`: 123 tes lulus. Sebelas tes baru di `src/sync/tests/backgrounds.rs` memakai server palsu yang menyimpan potongan unggahan:
+  - latar materi, latar umum, gambar, dan video tiga potongan pindah dari A ke B;
+  - latar yang dihapus hilang di komputer lain;
+  - berkas yang diganti terkirim, dan versi lamanya diganti;
+  - nama sama dengan isi berbeda mendapat "Natal (2).jpg", termasuk dengan ukuran sama, dan latar umum di B ikut nama baru;
+  - berkas sama yang ditambahkan di dua komputer menjadi satu latar dan tidak diunggah dua kali;
+  - nama yang baru dipakai komputer lain (`409 background_name_taken`) diberi nomor;
+  - berkas yang hilang di server (`422 blob_missing`) diunggah lagi sebelum catatannya;
+  - latar yang dipilih saat server belum menyimpan latar ikut terkirim setelah server diperbarui;
+  - berkas lokal dengan nama unduhan yang tertunda tidak tertimpa;
+  - video dengan nama dan ukuran sama dibandingkan setelah dihitung;
+  - unggahan dan unduhan yang terputus berlanjut dari potongan berikutnya, tanpa berkas sementara yang tertinggal.
+- Server: `gofmt` dan `go vet` bersih; `go test ./...` lulus di klaster PostgreSQL 18 sementara, termasuk paket baru `internal/storage`. Tes baru:
+  - unggahan per potongan, melanjutkan, dan membuka berkas;
+  - pemeriksaan isi (awal JPEG atau video, SHA-256 di potongan terakhir);
+  - kuota akun dan ruang disk minimum;
+  - pembersihan berkas yang tidak dipakai;
+  - galeri butuh berkasnya dan pindah antarperangkat;
+  - aturan nama sama;
+  - semantik `Ref` (field tidak ada, `null`, nama) untuk materi dan latar umum;
+  - penolakan kiriman tidak sah;
+  - unduhan lewat HTTP dengan `Range`;
+  - pengaturan `STORAGE_DIR`, `BACKGROUND_QUOTA_GB`, dan `STORAGE_MIN_FREE_GB`.
+
+  Migrasi `00003_backgrounds` diuji naik, turun, lalu naik lagi di basis data kosong.
+- Uji ujung-ke-ujung `crates/lentera-core/tests/server.rs` dengan server lokal (`APP_ENV=local`, `STORAGE_DIR` sementara) dan basis data sementara: 3/3 dengan `--test-threads=1`. Tes baru `backgrounds_travel_through_the_server` mengirim JPEG dan MP4 sekitar 9 MB (tiga potongan) dari A ke B lewat server sungguhan, lalu menghapus latar di B dan memeriksa A. Tanpa `--test-threads=1`, uji bisa gagal karena semua uji memakai akun yang sama dan masing-masing menghapus profilnya di akhir.
+- Uji alur UI build debug: 41/41 tanpa server, setelah pemeriksaan folder latar dipindah dari thread tampilan ke thread pemindahan.
+
+Belum diuji:
+
+- Aplikasi dengan server sungguhan dan dua folder data, lewat layar masuk: ubin **Mengunduh…**, kemajuan di menu akun, dan jeda pemindahan selama video diputar di proyektor.
+- Server produksi: deploy migrasi `00003_backgrounds`, volume `lentera_latar-data`, dan situs Caddy baru.
+- Video 500 MB lewat internet lambat, dan pemakaian CPU saat SHA-256 video besar dihitung di PC lemah.
+- macOS (menunggu CI).

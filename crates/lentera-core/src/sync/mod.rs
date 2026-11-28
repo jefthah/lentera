@@ -18,11 +18,17 @@
 //! dihapus di perangkat ini, buat profil yang baru ada di server, lalu untuk
 //! setiap profil: sambungkan atau kirim nama baru, tarik perubahan, dan kirim
 //! perubahan lokal.
+//!
+//! Berkas gambar dan video latar tidak ikut di putaran itu. Sinkron hanya
+//! bertukar catatan galeri (nama dan SHA-256 isinya); berkasnya diunggah dan
+//! diunduh [`Transfers`] sedikit demi sedikit di sela-sela.
 
 mod account;
 mod db;
+mod gallery;
 #[cfg(feature = "http")]
 mod http;
+mod transfer;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -35,6 +41,7 @@ pub use account::{ACCOUNT_FILE, SignedIn};
 use db::{Page, SyncDb};
 #[cfg(feature = "http")]
 pub use http::{HttpApi, device_name};
+pub use transfer::{Transfers, Work};
 
 /// Batas server (lihat `docs/SINKRON.md`).
 pub const MAX_TITLE_CHARS: usize = 1000;
@@ -43,6 +50,8 @@ pub const MAX_CONTENT_BYTES: usize = 1 << 20;
 pub const MAX_ITEMS_PER_REQUEST: usize = 1000;
 /// Susunan tersimpan per permintaan sinkron.
 pub const MAX_SERVICES_PER_REQUEST: usize = 100;
+/// Catatan galeri latar per permintaan sinkron.
+pub const MAX_BACKGROUNDS_PER_REQUEST: usize = 200;
 /// Materi per susunan ibadah.
 pub const MAX_SERVICE_ITEMS: usize = 1000;
 /// Ukuran kiriman per permintaan; server menerima sampai 16 MB.
@@ -63,6 +72,10 @@ pub struct RemoteItem {
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
+    /// Nama latar sendiri materi ini di galeri profil; `None` = latar umum.
+    /// Server sebelum Lentera 0.9 tidak mengirim dan tidak menyimpannya.
+    #[serde(default)]
+    pub background: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +102,32 @@ pub struct RemoteSavedService {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteSettings {
     pub background: i64,
+    /// Gambar atau video latar umum dari galeri; `None` = warna saja.
+    #[serde(default)]
+    pub background_image: Option<String>,
     pub updated_at: i64,
+}
+
+/// Satu latar di galeri profil seperti dikirim dan diterima server. Nama
+/// berkas adalah kuncinya (huruf besar/kecil dianggap sama); `created_at`
+/// membedakan latar baru dengan nama yang sama. Latar yang dihapus tetap
+/// membawa SHA-256 berkas terakhirnya.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteBackground {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+/// Keadaan unggahan satu berkas latar di server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobStatus {
+    /// Byte yang sudah diterima.
+    pub received: u64,
+    pub complete: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +140,9 @@ pub struct SyncRequest {
     /// susunan tersimpan sama seperti Lentera 0.8.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<RemoteSavedService>,
+    /// Catatan galeri latar. Tidak ditulis bila kosong.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backgrounds: Vec<RemoteBackground>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +158,9 @@ pub struct SyncResponse {
     /// (`None`), dan juga tidak menyimpan susunan tersimpan yang dikirim.
     #[serde(default)]
     pub services: Option<Vec<RemoteSavedService>>,
+    /// Galeri latar. Server sebelum Lentera 0.9 tidak mengirimnya (`None`).
+    #[serde(default)]
+    pub backgrounds: Option<Vec<RemoteBackground>>,
     #[serde(default)]
     pub accepted: i64,
     #[serde(default)]
@@ -207,6 +251,17 @@ impl ApiError {
     pub fn is_offline(&self) -> bool {
         self.status == 0
     }
+
+    /// Untuk [`Api`] yang tidak bisa memindahkan berkas latar.
+    pub fn unsupported() -> Self {
+        Self {
+            status: 501,
+            code: "unsupported".into(),
+            message: "Server ini belum menyimpan latar gambar dan video.".into(),
+            field: None,
+            retry_after: None,
+        }
+    }
 }
 
 impl std::fmt::Display for ApiError {
@@ -222,6 +277,32 @@ pub trait Api {
     fn put_profile(&self, id: &str, body: &ProfilePut) -> Result<RemoteProfile, ApiError>;
     fn delete_profile(&self, id: &str) -> Result<(), ApiError>;
     fn sync(&self, id: &str, request: &SyncRequest) -> Result<SyncResponse, ApiError>;
+
+    /// Memulai atau melanjutkan unggahan berkas latar (`kind`: `image` atau
+    /// `video`). Server menjawab berapa byte yang sudah diterimanya.
+    fn begin_blob(&self, sha256: &str, size: u64, kind: &str) -> Result<BlobStatus, ApiError> {
+        let _ = (sha256, size, kind);
+        Err(ApiError::unsupported())
+    }
+
+    /// Mengirim satu potongan berkas mulai dari byte `offset`.
+    fn put_blob(&self, sha256: &str, offset: u64, chunk: &[u8]) -> Result<BlobStatus, ApiError> {
+        let _ = (sha256, offset, chunk);
+        Err(ApiError::unsupported())
+    }
+
+    /// Mengunduh paling banyak `len` byte berkas latar galeri profil mulai
+    /// dari byte `offset`.
+    fn get_background(
+        &self,
+        profile: &str,
+        sha256: &str,
+        offset: u64,
+        len: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let _ = (profile, sha256, offset, len);
+        Err(ApiError::unsupported())
+    }
 }
 
 /// Satu permintaan yang diminta [`Engine`].
@@ -293,6 +374,9 @@ pub struct Effect {
     pub changed: Option<String>,
     /// Daftar profil di perangkat ini berubah (profil baru atau nama baru).
     pub profiles: bool,
+    /// Galeri latar profil ini berubah: ada latar baru untuk diunduh, latar
+    /// yang dihapus, atau latar yang diberi nama lain.
+    pub backgrounds: Option<String>,
 }
 
 enum Phase {
@@ -317,6 +401,10 @@ struct Sent {
     settings: Option<i64>,
     /// `uid` dan `updated_at` susunan tersimpan yang dikirim.
     services: Vec<(String, i64)>,
+    /// Nama dan `updated_at` latar galeri yang dikirim. Latar selalu dikirim
+    /// di permintaan tersendiri, supaya penolakannya tidak membatalkan
+    /// materi.
+    backgrounds: Vec<(String, i64)>,
     name_at: i64,
 }
 
@@ -338,6 +426,16 @@ struct Run {
     /// Server belum menyimpan susunan tersimpan; jangan kirim lagi di putaran
     /// ini. Susunannya tetap belum tersinkron dan dikirim di sinkron berikutnya.
     old_server: bool,
+    /// Server belum menyimpan galeri latar.
+    old_backgrounds: bool,
+    /// Galeri latar tidak dikirim lagi di putaran ini (ditolak server).
+    backgrounds_blocked: bool,
+    /// Latar yang diberi nama lain di putaran ini karena namanya sudah dipakai
+    /// latar lain di server.
+    renamed: u32,
+    /// Materi (dan latar umum) yang latarnya sudah datang dari server di
+    /// putaran ini, lihat [`Page::known`].
+    known: HashSet<String>,
     sent: Option<Sent>,
     rounds: u32,
 }
@@ -360,6 +458,9 @@ pub struct Engine {
     deletions: VecDeque<String>,
     remote: HashMap<String, RemoteProfile>,
     report: Report,
+    /// Server ini belum menyimpan latar (ketahuan dari jawaban sinkron di
+    /// putaran ini).
+    old_backgrounds: bool,
 }
 
 impl Engine {
@@ -382,6 +483,7 @@ impl Engine {
             deletions: VecDeque::new(),
             remote: HashMap::new(),
             report: Report::default(),
+            old_backgrounds: false,
         }
     }
 
@@ -453,7 +555,9 @@ impl Engine {
             Phase::Profile(mut run) => {
                 let data_dir = self.data_dir.clone();
                 let account = self.account.clone();
-                match run.handle(reply, &data_dir, &account, &mut effect, &mut self.report) {
+                let result = run.handle(reply, &data_dir, &account, &mut effect, &mut self.report);
+                self.old_backgrounds |= run.old_backgrounds;
+                match result {
                     Ok(Outcome::Continue) => self.phase = Phase::Profile(run),
                     Ok(Outcome::Finished) => {
                         self.report.synced += 1;
@@ -563,17 +667,25 @@ impl Engine {
             ));
             return None;
         }
+        // Folder latar diperiksa `Transfers` di thread lain, bukan di sini:
+        // putaran ini berjalan di thread tampilan.
         let remote = self.remote.get(id);
         let linked = info.account == self.account;
         let read_only = remote.is_some_and(|r| r.role == "viewer");
+        // Profil yang belum memakai latar dari server tetap ditarik sekali,
+        // supaya ketahuan bila server sudah diperbarui.
         let up_to_date = linked
             && remote.is_some_and(|r| r.revision == info.cursor)
-            && matches!(db.has_changes(), Ok(false));
+            && matches!(db.has_changes(), Ok(false))
+            && (self.old_backgrounds || matches!(db.backgrounds_ready(), Ok(true)));
         if up_to_date {
             self.report.synced += 1;
             return None;
         }
         let rename = info.name_at != info.name_synced && !read_only;
+        if remote.is_some() {
+            let _ = db.set_read_only(read_only);
+        }
         Some(Run {
             id: id.into(),
             name: info.name,
@@ -591,6 +703,10 @@ impl Engine {
             settings: None,
             services: Vec::new(),
             old_server: false,
+            old_backgrounds: false,
+            backgrounds_blocked: false,
+            renamed: 0,
+            known: HashSet::new(),
             sent: None,
             rounds: 0,
         })
@@ -673,7 +789,29 @@ impl Run {
                     && settings.is_none()
                     && services.is_empty()
                 {
-                    return Ok(None);
+                    // Galeri latar paling akhir, sendirian.
+                    if self.old_backgrounds
+                        || self.backgrounds_blocked
+                        || !self.db.backgrounds_ready()?
+                    {
+                        return Ok(None);
+                    }
+                    let backgrounds = self.db.dirty_backgrounds(MAX_BACKGROUNDS_PER_REQUEST)?;
+                    if backgrounds.is_empty() {
+                        return Ok(None);
+                    }
+                    self.sent = Some(Sent {
+                        backgrounds: backgrounds
+                            .iter()
+                            .map(|b| (b.name.clone(), b.updated_at))
+                            .collect(),
+                        ..Sent::default()
+                    });
+                    let mut call = self.sync_call(Vec::new(), None, None, Vec::new())?;
+                    if let Call::Sync { request, .. } = &mut call {
+                        request.backgrounds = backgrounds;
+                    }
+                    return Ok(Some(call));
                 }
                 self.sent = Some(Sent {
                     items: chunk.items.clone(),
@@ -683,7 +821,7 @@ impl Run {
                         .iter()
                         .map(|s| (s.id.clone(), s.updated_at))
                         .collect(),
-                    name_at: 0,
+                    ..Sent::default()
                 });
                 Ok(Some(self.sync_call(
                     chunk.items,
@@ -710,6 +848,7 @@ impl Run {
                 service,
                 settings,
                 services,
+                backgrounds: Vec::new(),
             },
         })
     }
@@ -725,7 +864,7 @@ impl Run {
         let sent = self.sent.take();
         let reply = match reply {
             Ok(reply) => reply,
-            Err(e) => return self.failed(e, sent, report),
+            Err(e) => return self.failed(e, sent, effect, report),
         };
         match (self.step, reply) {
             (Step::Link, Reply::Profile(remote)) => {
@@ -741,6 +880,7 @@ impl Run {
                     effect.profiles = true;
                 }
                 self.read_only = remote.role == "viewer";
+                self.db.set_read_only(self.read_only)?;
                 self.step = Step::Pull;
                 Ok(Outcome::Continue)
             }
@@ -753,6 +893,7 @@ impl Run {
                     self.settings = response.settings;
                 }
                 let old_server = response.services.is_none();
+                self.old_backgrounds = response.backgrounds.is_none();
                 for service in response.services.unwrap_or_default() {
                     self.services.retain(|s| s.id != service.id);
                     self.services.push(service);
@@ -778,19 +919,37 @@ impl Run {
                         report.problems.push(message);
                     }
                 }
-                let changed = self.db.apply(&Page {
+                for item in &response.items {
+                    if item.background.is_some() {
+                        self.known.insert(item.id.clone());
+                    }
+                }
+                if settings
+                    .as_ref()
+                    .is_some_and(|s| s.background_image.is_some())
+                {
+                    self.known.insert(db::SETTINGS_KEY.into());
+                }
+                let applied = self.db.apply(&Page {
                     sent: &sent.items,
                     sent_service: sent.service,
                     sent_settings: sent.settings,
                     sent_services: &sent.services,
+                    sent_backgrounds: &sent.backgrounds,
                     items: &response.items,
                     service: service.as_ref(),
                     settings: settings.as_ref(),
                     services: &services,
+                    backgrounds: response.backgrounds.as_deref(),
+                    last,
+                    known: Some(&self.known),
                     cursor: response.cursor,
                 })?;
-                if changed {
+                if applied.library {
                     effect.changed = Some(self.id.clone());
+                }
+                if applied.backgrounds {
+                    effect.backgrounds = Some(self.id.clone());
                 }
                 self.step = if last { Step::Push } else { Step::Pull };
                 Ok(Outcome::Continue)
@@ -805,6 +964,7 @@ impl Run {
         &mut self,
         e: ApiError,
         sent: Option<Sent>,
+        effect: &mut Effect,
         report: &mut Report,
     ) -> Result<Outcome, String> {
         let name = &self.name;
@@ -813,6 +973,50 @@ impl Run {
                 report.problems.push(message);
             }
         };
+        // Catatan galeri latar dikirim sendirian; penolakannya hanya
+        // menghentikan pengiriman galeri, materi tetap tersinkron.
+        if let Some(sent) = sent.as_ref().filter(|s| !s.backgrounds.is_empty())
+            && matches!(e.status, 409 | 413 | 422)
+            && e.code != "cursor_ahead"
+        {
+            let index = e
+                .field
+                .as_deref()
+                .and_then(|f| f.strip_prefix("backgrounds["))
+                .and_then(|f| f.strip_suffix(']'))
+                .and_then(|i| i.parse::<usize>().ok());
+            let named = index
+                .and_then(|i| sent.backgrounds.get(i))
+                .map(|(n, _)| n.as_str());
+            match (e.code.as_str(), named) {
+                ("background_name_taken", Some(background)) if self.renamed < 50 => {
+                    // Latar lain dengan nama ini baru saja sampai di server:
+                    // latar di sini diberi nama lain, lalu latar itu ditarik.
+                    self.renamed += 1;
+                    if self.db.rename_background(background)? {
+                        effect.changed = Some(self.id.clone());
+                    }
+                    effect.backgrounds = Some(self.id.clone());
+                    self.step = Step::Pull;
+                    return Ok(Outcome::Continue);
+                }
+                ("blob_missing", Some(background)) => {
+                    // Berkasnya harus diunggah lagi dulu.
+                    self.db.background_not_uploaded(background)?;
+                }
+                ("blob_missing", None) => {
+                    for (background, _) in &sent.backgrounds {
+                        self.db.background_not_uploaded(background)?;
+                    }
+                }
+                _ => problem(format!(
+                    "Latar profil \"{name}\" belum bisa disinkron.\n{}",
+                    e.message
+                )),
+            }
+            self.backgrounds_blocked = true;
+            return Ok(Outcome::Continue);
+        }
         match (e.status, e.code.as_str()) {
             (409, "cursor_ahead") if !self.reset => {
                 self.db.reset()?;
@@ -832,6 +1036,7 @@ impl Run {
             }
             (403, "read_only") => {
                 self.read_only = true;
+                self.db.set_read_only(true)?;
                 if self.step == Step::Link {
                     let at = sent.map_or(0, |s| s.name_at);
                     self.db.name_synced(at)?;

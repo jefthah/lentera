@@ -23,6 +23,7 @@ import (
 	"github.com/jefthah/lentera/server/internal/database"
 	"github.com/jefthah/lentera/server/internal/httpapi"
 	"github.com/jefthah/lentera/server/internal/mail"
+	"github.com/jefthah/lentera/server/internal/storage"
 )
 
 func main() {
@@ -120,7 +121,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	settings := httpapi.Settings{LoginCodeSecret: cfg.LoginCodeSecret, Mailer: mail.LogMailer{Logger: logger}}
+	files, err := storage.New(pool, cfg.StorageDir)
+	if err != nil {
+		return err
+	}
+	files.Quota, files.MinimumFree = cfg.BackgroundQuota, cfg.StorageMinFree
+
+	settings := httpapi.Settings{LoginCodeSecret: cfg.LoginCodeSecret, Mailer: mail.LogMailer{Logger: logger}, Storage: files}
 	if cfg.ResendAPIKey != "" {
 		settings.Mailer = mail.NewResendMailer(cfg.ResendAPIKey, cfg.MailFrom)
 	} else {
@@ -138,6 +145,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 
 	go removeExpiredSessions(ctx, api, logger)
+	go collectBackgrounds(ctx, files, logger)
 
 	serveErrors := make(chan error, 1)
 	go func() {
@@ -168,6 +176,26 @@ func removeExpiredSessions(ctx context.Context, api *httpapi.Server, logger *slo
 	for {
 		if err := api.Auth().RemoveExpired(ctx); err != nil && ctx.Err() == nil {
 			logger.Warn("membersihkan sesi kedaluwarsa gagal", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// collectBackgrounds removes background files nobody uses any more, every hour until ctx ends.
+func collectBackgrounds(ctx context.Context, files *storage.Store, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		removed, freed, err := files.Collect(ctx)
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("membersihkan berkas latar gagal", "error", err)
+		}
+		if removed > 0 {
+			logger.Info("berkas latar dibersihkan", "files", removed, "bytes", freed)
 		}
 		select {
 		case <-ctx.Done():

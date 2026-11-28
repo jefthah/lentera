@@ -1,5 +1,5 @@
 // Package library stores Lentera profiles on the server and synchronises their lyrics, verses,
-// service order, and screen background between devices.
+// service orders, backgrounds, and screen background between devices.
 //
 // Every change to a profile gets the next number of that profile's revision counter. A device
 // remembers the highest revision it has seen (its cursor) and asks for everything after it.
@@ -9,6 +9,7 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -39,6 +40,13 @@ const (
 	SavedServicesMax = 1000
 	// BackgroundMax is the highest background index.
 	BackgroundMax = 15
+	// BackgroundPushMax is the largest number of gallery backgrounds one sync request may send.
+	BackgroundPushMax = 200
+	// BackgroundsMax is how many backgrounds (not deleted) one profile's gallery may have.
+	BackgroundsMax = 2000
+	// ImageMaxBytes and VideoMaxBytes are the largest background files, the same as in the app.
+	ImageMaxBytes = 40 << 20
+	VideoMaxBytes = 500 << 20
 	// OwnedProfilesMax is how many profiles one account may own.
 	OwnedProfilesMax = 100
 	// FutureSkew is how far ahead of the server clock a device timestamp may be before the server
@@ -109,6 +117,55 @@ type Item struct {
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
 	DeletedAt *int64 `json:"deleted_at"`
+	// Background is the item's own background, a file name in the profile's gallery. Apps
+	// before 0.9 leave it out of what they send; the server then keeps the one it has.
+	Background Ref `json:"background"`
+}
+
+// Ref is a background file name that a request may leave out (Set false), send as null (no
+// background), or send as a name. The server always sends it, as null or a name.
+type Ref struct {
+	Set   bool
+	Value *string
+}
+
+// UnmarshalJSON runs only when the field is present, including for null.
+func (r *Ref) UnmarshalJSON(data []byte) error {
+	r.Set, r.Value = true, nil
+	if string(data) == "null" {
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		return err
+	}
+	r.Value = &name
+	return nil
+}
+
+// MarshalJSON writes the name or null.
+func (r Ref) MarshalJSON() ([]byte, error) {
+	if r.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*r.Value)
+}
+
+func sameRef(a, b Ref) bool {
+	return (a.Value == nil) == (b.Value == nil) && (a.Value == nil || *a.Value == *b.Value)
+}
+
+// Background is one picture or video in a profile's gallery, named by its file name on the
+// devices. The file itself is uploaded separately (see package storage) and identified by the
+// SHA-256 of its content. CreatedAt tells apart two backgrounds that were given the same name
+// on two devices. A deleted background keeps its name, times, and last file.
+type Background struct {
+	Name      string `json:"name"`
+	SHA256    string `json:"sha256"`
+	Size      int64  `json:"size"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+	DeletedAt *int64 `json:"deleted_at"`
 }
 
 // Service is the order of items in the worship service. An item may appear more than once.
@@ -128,33 +185,43 @@ type SavedService struct {
 	DeletedAt *int64   `json:"deleted_at"`
 }
 
-// Settings are the profile settings that follow the profile across devices.
+// Settings are the profile settings that follow the profile across devices: the background
+// color, and the picture or video shown behind every item that has no background of its own.
+// Apps before 0.9 leave BackgroundImage out; the server then keeps the one it has.
 type Settings struct {
-	Background int   `json:"background"`
-	UpdatedAt  int64 `json:"updated_at"`
+	Background      int   `json:"background"`
+	BackgroundImage Ref   `json:"background_image"`
+	UpdatedAt       int64 `json:"updated_at"`
+}
+
+func sameSettings(a, b Settings) bool {
+	return a.Background == b.Background && sameRef(a.BackgroundImage, b.BackgroundImage) && a.UpdatedAt == b.UpdatedAt
 }
 
 // SyncRequest sends local changes and asks for everything after Cursor.
 type SyncRequest struct {
-	Cursor   int64          `json:"cursor"`
-	Items    []Item         `json:"items"`
-	Service  *Service       `json:"service"`
-	Settings *Settings      `json:"settings"`
-	Services []SavedService `json:"services"`
+	Cursor      int64          `json:"cursor"`
+	Items       []Item         `json:"items"`
+	Service     *Service       `json:"service"`
+	Settings    *Settings      `json:"settings"`
+	Services    []SavedService `json:"services"`
+	Backgrounds []Background   `json:"backgrounds"`
 }
 
 // SyncResponse carries changes from other devices, and the server's version of anything the
 // device sent that lost a conflict or had its time corrected. When More is true the device must
 // sync again with the new Cursor; Service, Settings, and Services may refer to items on later pages.
+// Backgrounds is never null, so apps can tell that this server keeps backgrounds.
 type SyncResponse struct {
-	Cursor     int64          `json:"cursor"`
-	More       bool           `json:"more"`
-	Items      []Item         `json:"items"`
-	Service    *Service       `json:"service"`
-	Settings   *Settings      `json:"settings"`
-	Services   []SavedService `json:"services"`
-	Accepted   int            `json:"accepted"`
-	ServerTime int64          `json:"server_time"`
+	Cursor      int64          `json:"cursor"`
+	More        bool           `json:"more"`
+	Items       []Item         `json:"items"`
+	Service     *Service       `json:"service"`
+	Settings    *Settings      `json:"settings"`
+	Services    []SavedService `json:"services"`
+	Backgrounds []Background   `json:"backgrounds"`
+	Accepted    int            `json:"accepted"`
+	ServerTime  int64          `json:"server_time"`
 }
 
 // Store keeps profiles and runs synchronisation. It is safe for concurrent use.
@@ -374,12 +441,13 @@ func (s *Store) Sync(ctx context.Context, accountID int64, rawID string, request
 		err := tx.QueryRow(ctx, `
 			SELECT p.revision, p.deleted_at IS NOT NULL, m.role,
 			       p.service::text[], p.service_updated_at, p.service_revision,
-			       p.background, p.settings_updated_at, p.settings_revision
+			       p.background, p.background_image, p.settings_updated_at, p.settings_revision
 			FROM profiles p JOIN profile_members m ON m.profile_id = p.id AND m.account_id = $2
 			WHERE p.id = $1::uuid `+lock, id, accountID).
 			Scan(&state.revision, &state.deleted, &state.role,
 				&state.service.Items, &state.service.UpdatedAt, &state.serviceRevision,
-				&state.settings.Background, &state.settings.UpdatedAt, &state.settingsRevision)
+				&state.settings.Background, &state.settings.BackgroundImage.Value, &state.settings.UpdatedAt, &state.settingsRevision)
+		state.settings.BackgroundImage.Set = true
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			failure = notFound()
@@ -397,7 +465,7 @@ func (s *Store) Sync(ctx context.Context, accountID int64, rawID string, request
 			return nil
 		}
 
-		response, failure, err = s.apply(ctx, tx, id, request.Cursor, state, push)
+		response, failure, err = s.apply(ctx, tx, accountID, id, request.Cursor, state, push)
 		if err == nil && failure != nil {
 			// Roll back whatever the request already changed, so it is rejected whole.
 			return errRejected
@@ -418,8 +486,8 @@ func (s *Store) Sync(ctx context.Context, accountID int64, rawID string, request
 // errRejected rolls back a sync transaction that ended in a failure for the device.
 var errRejected = errors.New("sinkron ditolak")
 
-// pushed is a validated sync request. adjusted marks items and saved services whose time the
-// server replaced.
+// pushed is a validated sync request. adjusted marks items, saved services, and backgrounds
+// ("background:" and the name key) whose time the server replaced.
 type pushed struct {
 	items            []Item
 	adjusted         map[string]bool
@@ -428,15 +496,17 @@ type pushed struct {
 	settings         *Settings
 	settingsAdjusted bool
 	services         []SavedService
+	backgrounds      []Background
 }
 
 func (p pushed) any() bool {
-	return len(p.items) > 0 || p.service != nil || p.settings != nil || len(p.services) > 0
+	return len(p.items) > 0 || p.service != nil || p.settings != nil || len(p.services) > 0 || len(p.backgrounds) > 0
 }
 
-func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, state profileState, push pushed) (SyncResponse, *Error, error) {
-	// Services is never null: apps read a missing list as a server that does not keep saved services.
-	response := SyncResponse{Items: []Item{}, Services: []SavedService{}}
+func (s *Store) apply(ctx context.Context, tx pgx.Tx, accountID int64, id string, cursor int64, state profileState, push pushed) (SyncResponse, *Error, error) {
+	// Services and Backgrounds are never null: apps read a missing list as a server that does not
+	// keep saved services or backgrounds.
+	response := SyncResponse{Items: []Item{}, Services: []SavedService{}, Backgrounds: []Background{}}
 	extra := []Item{}
 	next := state.revision
 
@@ -450,6 +520,10 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, s
 		}
 		for _, item := range push.items {
 			current, exists := stored[item.ID]
+			if !item.Background.Set {
+				// Sent by an app before 0.9: keep the background the server has.
+				item.Background = Ref{Set: true, Value: current.Background.Value}
+			}
 			if exists && item.UpdatedAt <= current.UpdatedAt {
 				if !sameItem(item, current) {
 					extra = append(extra, current)
@@ -499,11 +573,15 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, s
 	}
 
 	if push.settings != nil {
+		if !push.settings.BackgroundImage.Set {
+			// Sent by an app before 0.9: keep the background picture the server has.
+			push.settings.BackgroundImage = state.settings.BackgroundImage
+		}
 		if push.settings.UpdatedAt > state.settings.UpdatedAt {
 			next++
 			_, err := tx.Exec(ctx, `
-				UPDATE profiles SET background = $2, settings_updated_at = $3, settings_revision = $4
-				WHERE id = $1::uuid`, id, push.settings.Background, push.settings.UpdatedAt, next)
+				UPDATE profiles SET background = $2, background_image = $3, settings_updated_at = $4, settings_revision = $5
+				WHERE id = $1::uuid`, id, push.settings.Background, push.settings.BackgroundImage.Value, push.settings.UpdatedAt, next)
 			if err != nil {
 				return response, nil, err
 			}
@@ -511,7 +589,7 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, s
 			if push.settingsAdjusted {
 				response.Settings = push.settings
 			}
-		} else if *push.settings != state.settings {
+		} else if !sameSettings(*push.settings, state.settings) {
 			response.Settings = &state.settings
 		}
 	} else if state.settingsRevision > cursor {
@@ -559,6 +637,16 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, s
 		if count > SavedServicesMax {
 			return response, &Error{Kind: KindInvalid, Code: "services_full", Field: "services",
 				Message: fmt.Sprintf("Profil ini sudah punya lebih dari %d susunan tersimpan. Hapus susunan yang tidak dipakai lagi.", SavedServicesMax)}, nil
+		}
+	}
+
+	extraBackgrounds := []Background{}
+	if len(push.backgrounds) > 0 {
+		var failure *Error
+		var err error
+		extraBackgrounds, failure, err = s.applyBackgrounds(ctx, tx, accountID, id, push, &next, &response.Accepted)
+		if failure != nil || err != nil {
+			return response, failure, err
 		}
 	}
 
@@ -610,7 +698,208 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, id string, cursor int64, s
 		}
 	}
 
+	// Gallery backgrounds likewise.
+	response.Backgrounds, err = s.changedBackgrounds(ctx, tx, id, cursor, upto)
+	if err != nil {
+		return response, nil, err
+	}
+	inBackgrounds := make(map[string]bool, len(response.Backgrounds))
+	for _, background := range response.Backgrounds {
+		inBackgrounds[nameKey(background.Name)] = true
+	}
+	for _, background := range extraBackgrounds {
+		if !inBackgrounds[nameKey(background.Name)] {
+			response.Backgrounds = append(response.Backgrounds, background)
+		}
+	}
+
 	return response, nil, nil
+}
+
+// storedBackground is a gallery background as the server keeps it.
+type storedBackground struct {
+	Background
+	blobAccount *int64
+}
+
+// applyBackgrounds stores gallery backgrounds the device sent. Like items, the newer updated_at
+// wins and equal times keep the server's. A background with the same name but another created_at
+// is another picture: it may take the place of a deleted one; when the file is the same, the two
+// are one background; otherwise the device must rename its own (background_name_taken). A new or
+// changed file must already be uploaded by this account. It returns the server's version of the
+// backgrounds the device has to take instead of its own.
+func (s *Store) applyBackgrounds(ctx context.Context, tx pgx.Tx, accountID int64, id string, push pushed, next *int64, accepted *int) ([]Background, *Error, error) {
+	extra := []Background{}
+	stored, err := s.storedBackgrounds(ctx, tx, id, push.backgrounds)
+	if err != nil {
+		return nil, nil, err
+	}
+	for index, background := range push.backgrounds {
+		key := nameKey(background.Name)
+		field := fmt.Sprintf("backgrounds[%d]", index)
+		current, exists := stored[key]
+		corrected := push.adjusted["background:"+key]
+		if exists && current.CreatedAt != background.CreatedAt {
+			switch {
+			case background.DeletedAt != nil, current.DeletedAt == nil && current.SHA256 == background.SHA256:
+				// It deletes an earlier background of that name, or it is the same file added on
+				// two devices: the device takes the server's.
+				extra = append(extra, current.Background)
+				continue
+			case current.DeletedAt == nil:
+				return nil, &Error{Kind: KindConflict, Code: "background_name_taken", Field: field,
+					Message: fmt.Sprintf("Latar bernama %q sudah ada dari komputer lain. Sinkronkan lagi supaya latar ini diberi nama lain.", background.Name)}, nil
+			}
+			// A new background in place of a deleted one with the same name.
+		} else if exists && background.UpdatedAt <= current.UpdatedAt {
+			if !sameBackground(background, current.Background) {
+				extra = append(extra, current.Background)
+			}
+			continue
+		}
+
+		var blobAccount *int64
+		if exists {
+			blobAccount = current.blobAccount
+		}
+		sameFile := exists && current.DeletedAt == nil && current.CreatedAt == background.CreatedAt &&
+			current.SHA256 == background.SHA256 && current.Size == background.Size
+		switch {
+		case background.DeletedAt != nil && exists:
+			// Keep the last file for a while, in case another device still shows it.
+			if background.SHA256 != current.SHA256 || background.Size != current.Size {
+				background.SHA256, background.Size = current.SHA256, current.Size
+				corrected = true
+			}
+		case background.DeletedAt != nil:
+			blobAccount = nil
+		case !sameFile:
+			var found bool
+			err := tx.QueryRow(ctx, `
+				UPDATE blobs SET used_at = now()
+				WHERE account_id = $1 AND sha256 = $2 AND size = $3 AND complete_at IS NOT NULL
+				RETURNING true`, accountID, background.SHA256, background.Size).Scan(&found)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, &Error{Kind: KindInvalid, Code: "blob_missing", Field: field,
+					Message: fmt.Sprintf("Berkas latar %q belum selesai diunggah. Unggah dulu, lalu sinkronkan lagi.", background.Name)}, nil
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			blobAccount = &accountID
+		}
+
+		*next++
+		_, err := tx.Exec(ctx, `
+			INSERT INTO backgrounds (profile_id, name_key, name, sha256, size, blob_account, created_at, updated_at, deleted_at, revision)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (profile_id, name_key) DO UPDATE
+			SET name = excluded.name, sha256 = excluded.sha256, size = excluded.size, blob_account = excluded.blob_account,
+			    created_at = excluded.created_at, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
+			    revision = excluded.revision, changed_at = now()`,
+			id, key, background.Name, background.SHA256, background.Size, blobAccount,
+			background.CreatedAt, background.UpdatedAt, background.DeletedAt, *next)
+		if err != nil {
+			return nil, nil, err
+		}
+		*accepted++
+		if corrected {
+			extra = append(extra, background)
+		}
+	}
+
+	var count int
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM backgrounds WHERE profile_id = $1::uuid AND deleted_at IS NULL`, id).Scan(&count)
+	if err != nil {
+		return nil, nil, err
+	}
+	if count > BackgroundsMax {
+		return nil, &Error{Kind: KindInvalid, Code: "backgrounds_full", Field: "backgrounds",
+			Message: fmt.Sprintf("Profil ini sudah punya lebih dari %d latar. Hapus latar yang tidak dipakai lagi.", BackgroundsMax)}, nil
+	}
+
+	return extra, nil, nil
+}
+
+func (s *Store) storedBackgrounds(ctx context.Context, tx pgx.Tx, id string, backgrounds []Background) (map[string]storedBackground, error) {
+	keys := make([]string, len(backgrounds))
+	for i, background := range backgrounds {
+		keys[i] = nameKey(background.Name)
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT name, sha256, size, created_at, updated_at, deleted_at, blob_account
+		FROM backgrounds WHERE profile_id = $1::uuid AND name_key = ANY($2::text[])`, id, keys)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (storedBackground, error) {
+		var b storedBackground
+		err := row.Scan(&b.Name, &b.SHA256, &b.Size, &b.CreatedAt, &b.UpdatedAt, &b.DeletedAt, &b.blobAccount)
+		return b, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	stored := make(map[string]storedBackground, len(list))
+	for _, background := range list {
+		stored[nameKey(background.Name)] = background
+	}
+
+	return stored, nil
+}
+
+// changedBackgrounds returns gallery backgrounds with revision in (cursor, upto].
+func (s *Store) changedBackgrounds(ctx context.Context, tx pgx.Tx, id string, cursor, upto int64) ([]Background, error) {
+	if cursor >= upto {
+		return []Background{}, nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT name, sha256, size, created_at, updated_at, deleted_at
+		FROM backgrounds WHERE profile_id = $1::uuid AND revision > $2 AND revision <= $3
+		ORDER BY revision`, id, cursor, upto)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Background, error) {
+		var b Background
+		err := row.Scan(&b.Name, &b.SHA256, &b.Size, &b.CreatedAt, &b.UpdatedAt, &b.DeletedAt)
+		return b, err
+	})
+}
+
+func sameBackground(a, b Background) bool {
+	sameDeleted := (a.DeletedAt == nil) == (b.DeletedAt == nil) && (a.DeletedAt == nil || *a.DeletedAt == *b.DeletedAt)
+	return a.Name == b.Name && a.SHA256 == b.SHA256 && a.Size == b.Size && a.CreatedAt == b.CreatedAt &&
+		a.UpdatedAt == b.UpdatedAt && sameDeleted
+}
+
+// BackgroundFile finds the file of a background in the gallery of a profile the account is a
+// member of, by the SHA-256 of its content. It returns the account whose upload holds the file.
+func (s *Store) BackgroundFile(ctx context.Context, accountID int64, rawID, rawSHA string) (int64, error) {
+	id, invalid := normalizeID(rawID, "id")
+	if invalid != nil {
+		return 0, invalid
+	}
+	sha, ok := NormalizeSHA256(rawSHA)
+	if !ok {
+		return 0, invalidField("sha256", "SHA-256 latar tidak valid.")
+	}
+	var owner int64
+	err := s.pool.QueryRow(ctx, `
+		SELECT g.blob_account
+		FROM backgrounds g
+		JOIN profiles p ON p.id = g.profile_id AND p.deleted_at IS NULL
+		JOIN profile_members m ON m.profile_id = g.profile_id AND m.account_id = $2
+		WHERE g.profile_id = $1::uuid AND g.sha256 = $3 AND g.deleted_at IS NULL AND g.blob_account IS NOT NULL
+		LIMIT 1`, id, accountID, sha).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, &Error{Kind: KindNotFound, Code: "background_not_found", Message: "Latar ini tidak ada lagi di profil."}
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mencari berkas latar: %w", err)
+	}
+
+	return owner, nil
 }
 
 // changedServices returns saved services with revision in (cursor, upto].
@@ -718,7 +1007,7 @@ func (s *Store) page(ctx context.Context, tx pgx.Tx, id string, cursor, limit in
 	}
 
 	rows, err = tx.Query(ctx, `
-		SELECT id::text, kind, title, content, created_at, updated_at, deleted_at
+		SELECT id::text, kind, title, content, created_at, updated_at, deleted_at, background
 		FROM items WHERE profile_id = $1::uuid AND revision > $2 AND revision <= $3
 		ORDER BY revision`, id, cursor, upto)
 	if err != nil {
@@ -738,7 +1027,7 @@ func (s *Store) storedItems(ctx context.Context, tx pgx.Tx, id string, items []I
 		ids[i] = item.ID
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, kind, title, content, created_at, updated_at, deleted_at
+		SELECT id::text, kind, title, content, created_at, updated_at, deleted_at, background
 		FROM items WHERE profile_id = $1::uuid AND id = ANY($2::text[]::uuid[])`, id, ids)
 	if err != nil {
 		return nil, err
@@ -762,19 +1051,22 @@ func upsertItems(ctx context.Context, tx pgx.Tx, id string, items []Item, revisi
 	n := len(items)
 	ids, kinds, titles, contents := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 	created, updated, deleted := make([]int64, n), make([]int64, n), make([]*int64, n)
+	backgrounds := make([]*string, n)
 	for i, item := range items {
 		ids[i], kinds[i], titles[i], contents[i] = item.ID, item.Kind, item.Title, item.Content
 		created[i], updated[i], deleted[i] = item.CreatedAt, item.UpdatedAt, item.DeletedAt
+		backgrounds[i] = item.Background.Value
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO items (profile_id, id, kind, title, content, created_at, updated_at, deleted_at, revision)
-		SELECT $1::uuid, u.id, u.kind, u.title, u.content, u.created_at, u.updated_at, u.deleted_at, u.revision
-		FROM unnest($2::text[]::uuid[], $3::text[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bigint[], $9::bigint[])
-		     AS u(id, kind, title, content, created_at, updated_at, deleted_at, revision)
+		INSERT INTO items (profile_id, id, kind, title, content, created_at, updated_at, deleted_at, revision, background)
+		SELECT $1::uuid, u.id, u.kind, u.title, u.content, u.created_at, u.updated_at, u.deleted_at, u.revision, u.background
+		FROM unnest($2::text[]::uuid[], $3::text[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bigint[], $9::bigint[], $10::text[])
+		     AS u(id, kind, title, content, created_at, updated_at, deleted_at, revision, background)
 		ON CONFLICT (profile_id, id) DO UPDATE
 		SET kind = excluded.kind, title = excluded.title, content = excluded.content,
-		    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, revision = excluded.revision`,
-		id, ids, kinds, titles, contents, created, updated, deleted, revisions)
+		    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, revision = excluded.revision,
+		    background = excluded.background`,
+		id, ids, kinds, titles, contents, created, updated, deleted, revisions, backgrounds)
 
 	return err
 }
@@ -804,14 +1096,15 @@ func checkServiceItems(ctx context.Context, tx pgx.Tx, id string, order []string
 
 func scanItem(row pgx.CollectableRow) (Item, error) {
 	var item Item
-	err := row.Scan(&item.ID, &item.Kind, &item.Title, &item.Content, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt)
+	err := row.Scan(&item.ID, &item.Kind, &item.Title, &item.Content, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.Background.Value)
+	item.Background.Set = true
 	return item, err
 }
 
 func sameItem(a, b Item) bool {
 	sameDeleted := (a.DeletedAt == nil) == (b.DeletedAt == nil) && (a.DeletedAt == nil || *a.DeletedAt == *b.DeletedAt)
 	return a.ID == b.ID && a.Kind == b.Kind && a.Title == b.Title && a.Content == b.Content &&
-		a.UpdatedAt == b.UpdatedAt && sameDeleted
+		a.UpdatedAt == b.UpdatedAt && sameDeleted && sameRef(a.Background, b.Background)
 }
 
 // prepare validates a sync request, blanks deleted items, and replaces device times that are too
@@ -892,10 +1185,38 @@ func prepare(request SyncRequest, latest, nowMs int64) (pushed, *Error) {
 		push.services = append(push.services, service)
 	}
 
+	if len(request.Backgrounds) > BackgroundPushMax {
+		return push, invalidField("backgrounds", fmt.Sprintf("Paling banyak %d latar per permintaan.", BackgroundPushMax))
+	}
+	seenBackgrounds := make(map[string]bool, len(request.Backgrounds))
+	for index, raw := range request.Backgrounds {
+		field := fmt.Sprintf("backgrounds[%d]", index)
+		background, invalid := prepareBackground(raw, field)
+		if invalid != nil {
+			return push, invalid
+		}
+		key := nameKey(background.Name)
+		if seenBackgrounds[key] {
+			return push, invalidField(field+".name", "Latar yang sama dikirim dua kali.")
+		}
+		seenBackgrounds[key] = true
+		if background.UpdatedAt > latest {
+			background.UpdatedAt = nowMs
+			if background.DeletedAt != nil {
+				background.DeletedAt = &nowMs
+			}
+			push.adjusted["background:"+key] = true
+		}
+		push.backgrounds = append(push.backgrounds, background)
+	}
+
 	if request.Settings != nil {
 		settings := *request.Settings
 		if settings.Background < 0 || settings.Background > BackgroundMax {
 			return push, invalidField("settings.background", "Pilihan latar tidak valid.")
+		}
+		if settings.BackgroundImage.Value != nil && !ValidBackgroundName(*settings.BackgroundImage.Value) {
+			return push, invalidField("settings.background_image", "Nama latar tidak sah.")
 		}
 		if settings.UpdatedAt <= 0 {
 			return push, invalidField("settings.updated_at", "Waktu pengaturan tidak valid.")
@@ -924,7 +1245,11 @@ func prepareItem(item Item, field string) (Item, *Error) {
 	}
 	if item.DeletedAt != nil {
 		item.Title, item.Content = "", ""
+		item.Background = Ref{Set: true}
 		return item, nil
+	}
+	if item.Background.Value != nil && !ValidBackgroundName(*item.Background.Value) {
+		return Item{}, invalidField(field+".background", "Nama latar materi tidak sah.")
 	}
 	if !utf8.ValidString(item.Title) || strings.ContainsRune(item.Title, 0) {
 		return Item{}, invalidField(field+".title", "Judul materi berisi karakter yang tidak sah (misalnya NUL).")
@@ -974,6 +1299,74 @@ func prepareService(service SavedService, field string) (SavedService, *Error) {
 	service.Items = items
 
 	return service, nil
+}
+
+func prepareBackground(background Background, field string) (Background, *Error) {
+	if !ValidBackgroundName(background.Name) {
+		return Background{}, invalidField(field+".name", "Nama latar tidak sah.")
+	}
+	sha, ok := NormalizeSHA256(background.SHA256)
+	if !ok {
+		return Background{}, invalidField(field+".sha256", "SHA-256 latar tidak valid.")
+	}
+	background.SHA256 = sha
+	limit := int64(ImageMaxBytes)
+	if IsVideoName(background.Name) {
+		limit = VideoMaxBytes
+	}
+	if background.Size <= 0 || background.Size > limit {
+		return Background{}, invalidField(field+".size", "Ukuran berkas latar tidak valid.")
+	}
+	if background.CreatedAt <= 0 || background.UpdatedAt <= 0 || (background.DeletedAt != nil && *background.DeletedAt <= 0) {
+		return Background{}, invalidField(field+".updated_at", "Waktu latar tidak valid.")
+	}
+
+	return background, nil
+}
+
+// videoExtensions are the video file types the app accepts as backgrounds. Pictures are always
+// saved as JPEG.
+var videoExtensions = []string{"mp4", "m4v", "mov", "wmv", "mpg", "mpeg", "avi"}
+
+// ValidBackgroundName mirrors background::valid_name in the app: a file name with a lower-case
+// .jpg or video extension, without anything Windows forbids in a file name.
+func ValidBackgroundName(name string) bool {
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 {
+		return false
+	}
+	stem, ext := name[:dot], name[dot+1:]
+	if ext != "jpg" && !slices.Contains(videoExtensions, ext) {
+		return false
+	}
+	return utf8.ValidString(name) &&
+		strings.TrimSpace(stem) != "" &&
+		utf8.RuneCountInString(stem) <= 68 &&
+		!strings.HasPrefix(name, ".") &&
+		!strings.Contains(name, "..") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) })
+}
+
+// IsVideoName reports whether a valid background name is a video.
+func IsVideoName(name string) bool {
+	return !strings.HasSuffix(name, ".jpg")
+}
+
+// nameKey is the gallery key of a background name: file names on Windows ignore letter case.
+func nameKey(name string) string { return strings.ToLower(name) }
+
+// NormalizeSHA256 accepts 64 hexadecimal digits in any letter case and returns them lower-case.
+func NormalizeSHA256(raw string) (string, bool) {
+	sha := strings.ToLower(raw)
+	if len(sha) != 64 {
+		return "", false
+	}
+	for _, r := range sha {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return "", false
+		}
+	}
+	return sha, true
 }
 
 // NormalizeName collapses whitespace like the app does and checks the length.

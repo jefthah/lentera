@@ -7,7 +7,8 @@ import (
 
 func setEnv(t *testing.T, values map[string]string) {
 	t.Helper()
-	for _, name := range []string{"APP_ENV", "HTTP_ADDR", "DATABASE_URL", "LOGIN_CODE_SECRET", "RESEND_API_KEY", "MAIL_FROM"} {
+	for _, name := range []string{"APP_ENV", "HTTP_ADDR", "DATABASE_URL", "LOGIN_CODE_SECRET", "RESEND_API_KEY", "MAIL_FROM",
+		"STORAGE_DIR", "BACKGROUND_QUOTA_GB", "STORAGE_MIN_FREE_GB"} {
 		t.Setenv(name, values[name])
 	}
 }
@@ -21,6 +22,27 @@ func TestLocalDefaults(t *testing.T) {
 	}
 	if cfg.Environment != "local" || cfg.DatabaseURL != LocalDatabaseURL || cfg.HTTPAddress != "127.0.0.1:8310" {
 		t.Fatalf("cfg = %+v", cfg)
+	}
+	if cfg.StorageDir != "data" || cfg.BackgroundQuota != 10<<30 || cfg.StorageMinFree != 20<<30 {
+		t.Fatalf("storage = %q %d %d", cfg.StorageDir, cfg.BackgroundQuota, cfg.StorageMinFree)
+	}
+}
+
+func TestStorageSettings(t *testing.T) {
+	setEnv(t, map[string]string{"STORAGE_DIR": "/data", "BACKGROUND_QUOTA_GB": "5", "STORAGE_MIN_FREE_GB": "0"})
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StorageDir != "/data" || cfg.BackgroundQuota != 5<<30 || cfg.StorageMinFree != 0 {
+		t.Fatalf("storage = %q %d %d", cfg.StorageDir, cfg.BackgroundQuota, cfg.StorageMinFree)
+	}
+
+	for _, values := range []map[string]string{{"BACKGROUND_QUOTA_GB": "0"}, {"BACKGROUND_QUOTA_GB": "10GB"}, {"STORAGE_MIN_FREE_GB": "-1"}} {
+		setEnv(t, values)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "bilangan bulat GB") {
+			t.Fatalf("%v: err = %v", values, err)
+		}
 	}
 }
 

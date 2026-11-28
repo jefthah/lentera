@@ -26,6 +26,10 @@
 //! juga tidak mengubah versi skema: Lentera 0.8 dan sebelumnya tetap membuka
 //! profil dan hanya melihat Susunan utama. Seperti materi, setiap susunan
 //! punya `uid` dan waktu, dan yang dihapus disimpan sebagai tanda hapus.
+//!
+//! Gambar dan video latar tetap berkas di folder `backgrounds/` profil.
+//! Catatan sinkronnya ada di tabel [`BACKGROUND_FILES`], juga tanpa mengubah
+//! versi skema.
 
 use crate::{Kind, LIBRARY_FILE, Library, SavedService};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -87,6 +91,48 @@ CREATE TABLE service (
     item_id  INTEGER NOT NULL REFERENCES items(id)
 );
 ";
+
+/// Catatan sinkron galeri latar (Lentera 0.9), satu baris per nama berkas di
+/// folder `backgrounds/` (huruf besar/kecil dianggap sama, seperti di
+/// Windows). Dibuat bila belum ada setiap kali profil dibuka.
+///
+/// `sha256` adalah isi latar seperti diketahui server atau komputer ini.
+/// `hashed` = 1 bila `sha256` memang isi berkas di komputer ini; `download` =
+/// 1 bila isi itu masih harus diunduh dari server. `file_size` dan
+/// `file_time` mencatat berkas di folder saat terakhir diperiksa, untuk
+/// mengenali berkas yang diganti di luar Lentera. `synced_at` adalah
+/// `updated_at` terakhir yang sudah sama dengan server, dan `uploaded` = 1
+/// bila server sudah menyimpan berkas `sha256` untuk akun ini. Kolom `other_*`
+/// menyimpan latar lain bernama sama dari server, yang menunggu isi berkas di
+/// sini selesai dihitung untuk diputuskan sama atau berbeda.
+pub(crate) const BACKGROUND_FILES: &str = "
+CREATE TABLE IF NOT EXISTS background_files (
+    name       TEXT PRIMARY KEY COLLATE NOCASE,
+    sha256     TEXT,
+    size       INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    synced_at  INTEGER,
+    uploaded   INTEGER NOT NULL DEFAULT 0,
+    hashed     INTEGER NOT NULL DEFAULT 0,
+    download   INTEGER NOT NULL DEFAULT 0,
+    file_size  INTEGER NOT NULL DEFAULT 0,
+    file_time  INTEGER NOT NULL DEFAULT 0,
+    other_sha256     TEXT,
+    other_size       INTEGER,
+    other_created_at INTEGER,
+    other_updated_at INTEGER
+) WITHOUT ROWID;
+";
+
+/// Latar dari server yang belum selesai diunduh ke komputer ini.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingBackground {
+    pub name: String,
+    /// Ukuran berkas, dalam byte.
+    pub size: u64,
+}
 
 /// Susunan tersimpan (Lentera 0.9). Dibuat bila belum ada setiap kali profil
 /// dibuka, tanpa mengubah versi skema.
@@ -354,6 +400,7 @@ impl Store {
         let tx = conn.transaction().map_err(|e| db_error(&path, e))?;
         tx.execute_batch(SCHEMA)
             .and_then(|()| tx.execute_batch(SERVICES))
+            .and_then(|()| tx.execute_batch(BACKGROUND_FILES))
             .and_then(|()| tx.pragma_update(None, "user_version", SCHEMA_VERSION))
             .and_then(|()| set_meta(&tx, "name", name))
             .and_then(|()| set_meta(&tx, NAME_AT, &created_at.to_string()))
@@ -416,6 +463,61 @@ impl Store {
     /// Lokasi berkas basis data profil.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Profil ini tersambung ke akun (lihat [`crate::sync`]). Latar yang
+    /// dipilih di profil seperti ini bisa belum ada di folder karena masih
+    /// diunduh.
+    pub fn linked(&self) -> bool {
+        get_meta(&self.conn, "sync_account")
+            .ok()
+            .flatten()
+            .is_some_and(|account| !account.is_empty())
+    }
+
+    /// Mencatat bahwa latar `name` dihapus di komputer ini, supaya ikut
+    /// terhapus di komputer lain lewat sinkron. Panggil setelah berkasnya
+    /// dihapus dengan [`crate::background::remove`].
+    pub fn forget_background(&self, name: &str) -> Result<(), String> {
+        let err = |e| db_error(&self.path, e);
+        let now = now_ms();
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        // Belum pernah sampai di server: cukup dilupakan.
+        tx.execute(
+            "DELETE FROM background_files WHERE name = ?1 AND synced_at IS NULL",
+            [name],
+        )
+        .map_err(err)?;
+        tx.execute(
+            "UPDATE background_files SET deleted_at = ?2, updated_at = MAX(updated_at + 1, ?2),
+                 download = 0
+             WHERE name = ?1 AND deleted_at IS NULL",
+            params![name, now],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)
+    }
+
+    /// Latar dari server yang menunggu diunduh, urut nama. Latar yang
+    /// berkasnya versi lama masih ada di folder juga termasuk.
+    pub fn pending_backgrounds(&self) -> Result<Vec<PendingBackground>, String> {
+        let err = |e| db_error(&self.path, e);
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT name, size FROM background_files
+                 WHERE deleted_at IS NULL AND download = 1 ORDER BY name",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(PendingBackground {
+                    name: row.get(0)?,
+                    size: row.get::<_, i64>(1)?.max(0) as u64,
+                })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
     /// Membaca ulang pustaka dari basis data.
@@ -644,6 +746,10 @@ impl Store {
             if library.background_image != saved.background_image || !saved.ready {
                 let name = library.background_image.as_deref().unwrap_or_default();
                 set_meta(&tx, "background_image", name).map_err(err)?;
+                // Latar umum gambar/video ikut sinkron bersama warnanya.
+                if saved.ready {
+                    set_meta(&tx, BACKGROUND_AT, &now.to_string()).map_err(err)?;
+                }
             }
             if library.monitor != saved.monitor || !saved.ready {
                 set_meta(&tx, "monitor", &library.monitor.to_string()).map_err(err)?;
@@ -762,10 +868,12 @@ pub(crate) fn configure(conn: &Connection) -> rusqlite::Result<()> {
 /// Memperbarui skema profil lama ke [`SCHEMA_VERSION`] dalam satu transaksi.
 /// Profil yang sudah diperbarui tidak bisa dibuka Lentera versi lama, yang
 /// menolaknya dengan pesan "dibuat oleh Lentera versi yang lebih baru".
-/// Tabel [`SERVICES`] dibuat bila belum ada, tanpa mengubah versi.
+/// Tabel [`SERVICES`] dan [`BACKGROUND_FILES`] dibuat bila belum ada, tanpa
+/// mengubah versi.
 pub(crate) fn upgrade(conn: &Connection, path: &Path) -> Result<(), String> {
     let err = |e| db_error(path, e);
     conn.execute_batch(SERVICES).map_err(err)?;
+    conn.execute_batch(BACKGROUND_FILES).map_err(err)?;
     let version: i32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(err)?;

@@ -4,13 +4,13 @@
 
 Presentasi ibadah ringan untuk Windows dan macOS, dibangun dengan **Rust + Slint**. Fokus versi awal adalah lirik lagu, ayat Alkitab, susunan ibadah, dan layar proyektor.
 
-**Status: beta 0.9.0.** Coba dahulu pada komputer dan proyektor tujuan sebelum dipakai dalam ibadah.
+**Status: beta 0.10.0.** Coba dahulu pada komputer dan proyektor tujuan sebelum dipakai dalam ibadah.
 
 <a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="#MadeWithSlint" height="60"></a>
 
 ## Unduh untuk Windows
 
-**[Unduh Lentera 0.9.0 — Installer Windows 64-bit](https://github.com/jefthah/lentera/releases/download/v0.9.0/LenteraApp-win-Setup.exe)**
+**[Unduh Lentera 0.10.0 — Installer Windows 64-bit](https://github.com/jefthah/lentera/releases/download/v0.10.0/LenteraApp-win-Setup.exe)**
 
 [Halaman rilis dan berkas unduhan](https://github.com/jefthah/lentera/releases)
 
@@ -19,7 +19,7 @@ Presentasi ibadah ringan untuk Windows dan macOS, dibangun dengan **Rust + Slint
 3. Pilih materi di **Pustaka** atau tekan **Baru**. Satu baris kosong memisahkan slide.
 4. Tekan **+ Susunan** untuk menambahkan materi ke susunan ibadah, pilih slide, lalu tekan **Tayangkan** atau **F5**.
 
-**Pembaruan otomatis.** Saat dibuka, Lentera memeriksa versi baru dan mengunduhnya di latar belakang. Pembaruan dipasang saat Lentera ditutup, atau segera lewat tombol **Perbarui ke …** di kanan bawah. Pembaruan tidak pernah dipasang selama Lentera berjalan. Pengguna 0.1.1 sampai 0.8.0 menerima 0.9.0 dengan cara ini; pengguna 0.1.0 perlu memasang installer di atas sekali. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk dengan email saat pertama kali dibuka. Setelah 0.5.0 atau yang lebih baru membuka sebuah profil, profil itu tidak bisa dibuka lagi oleh 0.4.0 atau sebelumnya. Bila memperbarui dari 0.2.1 atau sebelumnya, pustaka lama dipindahkan otomatis ke **Profil utama** saat versi baru pertama kali dibuka.
+**Pembaruan otomatis.** Saat dibuka, Lentera memeriksa versi baru dan mengunduhnya di latar belakang. Pembaruan dipasang saat Lentera ditutup, atau segera lewat tombol **Perbarui ke …** di kanan bawah. Pembaruan tidak pernah dipasang selama Lentera berjalan. Pengguna 0.1.1 sampai 0.9.0 menerima 0.10.0 dengan cara ini; pengguna 0.1.0 perlu memasang installer di atas sekali. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk dengan email saat pertama kali dibuka. Setelah 0.5.0 atau yang lebih baru membuka sebuah profil, profil itu tidak bisa dibuka lagi oleh 0.4.0 atau sebelumnya. Bila memperbarui dari 0.2.1 atau sebelumnya, pustaka lama dipindahkan otomatis ke **Profil utama** saat versi baru pertama kali dibuka.
 
 Memerlukan **Windows 10/11 64-bit**. Antarmuka ditujukan untuk layar sekitar 1024×640 atau lebih. Versi ini belum memiliki tanda tangan digital.
 
@@ -38,7 +38,7 @@ Memerlukan **Windows 10/11 64-bit**. Antarmuka ditujukan untuk layar sekitar 102
 - **Editor materi:** judul, jenis (lirik / ayat), dan isi, dengan hasil slide yang langsung terlihat. Tersimpan otomatis.
 - Jendela proyektor terpisah dengan pilihan monitor, layar penuh, dan blackout. Ukuran teks menyesuaikan layar.
 - Impor lirik TXT dan ayat TSV berformat UTF-8, serta terjemahan Alkitab dari OpenSong XML, Zefania XML, atau TSV.
-- **Pindah dari EasyWorship:** semua lagu EasyWorship 2009, 6, 7, atau 8 diimpor sekaligus langsung dari databasenya, tanpa lagu ganda; Alkitab `.ewb` juga bisa diimpor. Berkas EasyWorship hanya dibaca.
+- **Pindah dari EasyWorship:** semua lagu EasyWorship 2009, 6, 7, atau 8 diimpor sekaligus langsung dari databasenya, tanpa lagu ganda. Gambar dan video latar (galeri, pustaka media, tema, dan latar per lagu) juga dipindahkan sekaligus, dan lagu mendapat latarnya sendiri seperti di EasyWorship; berkas yang sudah pindah tempat dicari menurut namanya. Alkitab `.ewb` juga bisa diimpor. Berkas EasyWorship hanya dibaca.
 - Penyimpanan otomatis lokal dan cadangan berkas sebelumnya.
 - Installer Windows dan pembaruan otomatis.
 
@@ -63,7 +63,7 @@ Program 0.2.0 berukuran sekitar 11 MB (0.1.1: 2,2 MB). Angka ini merupakan pengu
 
 Data disimpan per profil dalam basis data SQLite di `%LOCALAPPDATA%\Lentera\profiles\<id profil>\library.db` (macOS: `~/Library/Application Support/Lentera`). Profil pertama bernama **Profil utama**; profil lain dibuat lewat layar **Pilih profil**, dan profil yang dihapus dipindahkan ke folder `profiles-deleted`. Isi `library.json` dari versi 0.2.1 atau sebelumnya dipindahkan otomatis saat pertama kali dibuka, dan berkas lamanya dibiarkan sebagai cadangan. Terjemahan Alkitab yang diimpor disimpan di `alkitab.db` di folder data, satu untuk semua profil. Program terpasang terpisah di `%LOCALAPPDATA%\LenteraApp`, sehingga uninstall tidak menghapus data. Cadangan data saat Lentera terakhir dibuka berada di `library.db.bak`. Dengan akun, salinan materi, susunan ibadah, dan nama profil juga disimpan di server Lentera; token masuk disimpan di Windows Credential Manager, bukan di folder data. Hanya satu proses dapat membuka folder data yang sama. Tutup jendela Lentera yang sudah terbuka sebelum menjalankan salinan lain dengan data yang sama.
 
-Pustaka menampilkan semua materi (diuji sampai 5.000 lagu). Gunakan pencarian untuk mempersempit materi. Belum tersedia video sebagai materi tayang (dengan suara), PowerPoint, NDI, streaming, atau impor jadwal dan media EasyWorship.
+Pustaka menampilkan semua materi (diuji sampai 5.000 lagu). Gunakan pencarian untuk mempersempit materi. Belum tersedia video sebagai materi tayang (dengan suara), PowerPoint, NDI, streaming, atau impor jadwal dan presentasi EasyWorship.
 
 Tidak menyertakan teks Alkitab atau lagu berlisensi. Terjemahan Alkitab diimpor dari berkas OpenSong XML, Zefania XML, TSV, atau EasyWorship `.ewb`; gunakan materi yang Anda berhak gunakan. Teks contoh adalah placeholder.
 

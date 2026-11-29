@@ -1,5 +1,17 @@
 # Riwayat rilis
 
+## Belum dirilis
+
+**Latar dari EasyWorship.** **Impor → Latar dari EasyWorship** memindahkan gambar dan video latar EasyWorship ke galeri latar profil sekaligus, dan memberi lagu latarnya sendiri seperti di EasyWorship.
+
+- **Sumbernya:** galeri latar dan latar per lagu EasyWorship 2009; pustaka gambar dan video, gambar dan video tema lagu dan ayat, serta latar per lagu EasyWorship 6–8. Pilih folder EasyWorship atau salinan foldernya; semua database di dalamnya dibaca. Gambar slide presentasi, audio, serta latar warna dan gradien tidak ikut.
+- **Berkas yang pindah tempat dicari menurut namanya** di folder yang dipilih. Bila masih ada yang tidak ketemu, Lentera menyebut folder asalnya dan bisa mencari di folder lain sebelum mengimpor, misalnya salinan folder latar di flashdisk. Gambar EasyWorship 2009 yang aslinya hilang diambil dari salinannya di database; video yang hilang dilewati.
+- **Latar per lagu** dipasang pada lagu pustaka yang judul dan liriknya sama, atau yang judulnya hanya dipakai satu lagu. Lagu yang sudah punya latar sendiri di Lentera tidak diubah.
+- Sebelum mengimpor, Lentera menyebut jumlah gambar dan video, ukurannya, dan jumlah lagu yang diberi latar. Setelahnya, laporan lengkap bisa disimpan sebagai berkas teks.
+- Impor boleh diulang; latar yang sudah ada tidak disalin dua kali. Dengan akun, latar baru ikut diunggah seperti latar lain. Berkas EasyWorship hanya dibaca.
+
+**Cari di galeri latar.** Galeri dengan 8 latar atau lebih punya kotak cari untuk mempersempit daftar menurut nama.
+
 ## 0.9.0 — 28 November 2026 — beta
 
 **Susunan tersimpan.** Selain Susunan utama, profil kini bisa menyimpan beberapa susunan ibadah bernama, misalnya untuk ibadah Minggu, Malam Natal, dan Natal, lalu berganti di antaranya tanpa menyusun ulang.

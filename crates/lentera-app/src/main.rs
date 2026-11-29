@@ -9,6 +9,7 @@
 mod akun;
 #[cfg(windows)]
 mod dialog_guard;
+mod latar_easyworship;
 mod update;
 mod video;
 
@@ -109,6 +110,9 @@ fn current_meta(item: &Item) -> String {
         format!("{} slide", item.slide_count())
     }
 }
+
+/// Galeri latar sepanjang ini punya kotak cari (`bg-total >= 8` di app.slint).
+const BG_SEARCH_MIN: usize = 8;
 
 /// Nama warna latar umum, urutannya sama dengan `Theme.slide-names`.
 const SLIDE_NAMES: [&str; 3] = ["Gelap", "Biru malam", "Terang"];
@@ -375,6 +379,9 @@ struct App {
     video_frames: Arc<AtomicU64>,
     adding: RefCell<Option<Adding>>,
     adding_timer: Timer,
+    /// Impor latar EasyWorship yang sedang berjalan.
+    ew_task: RefCell<Option<latar_easyworship::EwTask>>,
+    ew_timer: Timer,
     bible: RefCell<BibleState>,
     /// Folder data (berisi semua profil).
     data_dir: PathBuf,
@@ -455,6 +462,8 @@ impl App {
             video_frames: Arc::default(),
             adding: RefCell::default(),
             adding_timer: Timer::default(),
+            ew_task: RefCell::default(),
+            ew_timer: Timer::default(),
             bible: RefCell::default(),
             data_dir,
             monitors: RefCell::default(),
@@ -536,6 +545,7 @@ impl App {
         connect!(app.ui.on_pick_background, |a, name| a
             .pick_background(&name));
         connect!(app.ui.on_add_backgrounds, |a| a.add_backgrounds());
+        connect!(app.ui.on_bg_filter_edited, |a| a.refresh_background_tiles());
         connect!(app.ui.on_remove_background, |a, name| a
             .remove_background(&name));
         connect!(app.ui.on_new_item, |a| a.new_item());
@@ -549,6 +559,8 @@ impl App {
         connect!(app.ui.on_save_now, |a| a.save_now());
         connect!(app.ui.on_import_lyrics, |a| a.import(false));
         connect!(app.ui.on_import_easyworship, |a| a.import_easyworship());
+        connect!(app.ui.on_import_easyworship_backgrounds, |a| a
+            .import_easyworship_backgrounds());
         connect!(app.ui.on_import_verses, |a| a.import(true));
         connect!(app.ui.on_update_now, |a| a.update_now());
         connect!(app.ui.on_show_profiles, |a| a.show_profiles());
@@ -1380,6 +1392,26 @@ impl App {
         Timer::single_shot(Duration::from_millis(50), move || {
             if let Some(app) = weak.upgrade() {
                 then(&app, paths);
+            }
+        });
+    }
+
+    /// Seperti [`App::pick_file_then`], untuk satu folder.
+    fn pick_folder_then(
+        self: &Rc<Self>,
+        picker: rfd::FileDialog,
+        then: impl FnOnce(&Rc<Self>, PathBuf) + 'static,
+    ) {
+        let Some(path) = picker
+            .set_parent(&self.ui.window().window_handle())
+            .pick_folder()
+        else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        Timer::single_shot(Duration::from_millis(50), move || {
+            if let Some(app) = weak.upgrade() {
+                then(&app, path);
             }
         });
     }
@@ -2753,6 +2785,7 @@ impl App {
     /// Membuka galeri latar untuk materi `target`, atau untuk latar umum.
     fn show_backgrounds(&self, target: Option<u64>) {
         self.bg_target.set(target);
+        self.ui.set_bg_filter(SharedString::new());
         self.refresh_background_tiles();
         self.ui.invoke_open_backgrounds();
     }
@@ -2812,10 +2845,21 @@ impl App {
             .collect();
         names.extend(missing.iter().cloned());
         names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        self.ui
+            .set_bg_total(names.len().try_into().unwrap_or(i32::MAX));
         let mut thumbs = self.bg_thumbs.borrow_mut();
         thumbs.retain(|name, _| names.contains(name));
+        // Kotak cari galeri: nama latar yang memuat teksnya. Tanpa kotak cari
+        // (galeri pendek) semua latar tampil.
+        if names.len() < BG_SEARCH_MIN {
+            self.ui.set_bg_filter(SharedString::new());
+        }
+        let filter = self.ui.get_bg_filter().trim().to_lowercase();
         let tiles: Vec<BackgroundTile> = names
             .iter()
+            .filter(|name| {
+                filter.is_empty() || background::label(name).to_lowercase().contains(&filter)
+            })
             .map(|name| {
                 let picture = if missing.contains(name) {
                     Image::default()
@@ -2900,7 +2944,7 @@ impl App {
     }
 
     fn add_backgrounds(self: &Rc<Self>) {
-        if self.adding.borrow().is_some() {
+        if self.adding.borrow().is_some() || self.ew_task.borrow().is_some() {
             self.status("Latar masih ditambahkan; tunggu sebentar.", false);
             return;
         }
@@ -2942,7 +2986,7 @@ impl App {
     /// besar atau membuka video bisa butuh sepersekian detik per berkas di
     /// komputer yang lemah. Kemajuan tampil di bilah status.
     fn add_background_files(self: &Rc<Self>, paths: Vec<PathBuf>) {
-        if paths.is_empty() || self.adding.borrow().is_some() {
+        if paths.is_empty() || self.adding.borrow().is_some() || self.ew_task.borrow().is_some() {
             return;
         }
         let dir = self.profile_dir();
@@ -3023,6 +3067,8 @@ impl App {
         {
             self.use_background(adding.target, Some(name.clone()));
         }
+        // Latar baru tampil walaupun namanya tidak cocok dengan kotak cari.
+        self.ui.set_bg_filter(SharedString::new());
         self.refresh_background_tiles();
         let mut parts = Vec::new();
         if !adding.added.is_empty() {

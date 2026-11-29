@@ -138,6 +138,31 @@ pub fn add(profile_dir: &Path, source: &Path) -> Result<Added, String> {
         ));
     }
     let image = decode(source).map_err(|e| format!("{}: {e}", display_name(source)))?;
+    let stem = source
+        .file_stem()
+        .map(|stem| stem.to_string_lossy())
+        .unwrap_or_default();
+    store_image(profile_dir, image, &stem)
+}
+
+/// Seperti [`add`], tetapi gambarnya sudah dibaca ke memori, misalnya
+/// salinan gambar di database EasyWorship 2009. `stem` menjadi nama latar.
+pub fn add_image_bytes(profile_dir: &Path, bytes: &[u8], stem: &str) -> Result<Added, String> {
+    if bytes.len() as u64 > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "{stem} lebih besar dari {} MB.",
+            MAX_SOURCE_BYTES / 1024 / 1024
+        ));
+    }
+    let reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("{stem}: {e}"))?;
+    let image = decode_from(reader).map_err(|e| format!("{stem}: {e}"))?;
+    store_image(profile_dir, image, stem)
+}
+
+/// Menyimpan gambar yang sudah dibuka sebagai latar bernama `stem`.
+fn store_image(profile_dir: &Path, image: RgbImage, stem: &str) -> Result<Added, String> {
     let image = fit(image);
     let bytes = encode(&image, QUALITY)?;
     let dir = folder(profile_dir);
@@ -145,11 +170,7 @@ pub fn add(profile_dir: &Path, source: &Path) -> Result<Added, String> {
         return Ok(Added::Existing(name));
     }
     fs::create_dir_all(dir.join(THUMBS_DIR)).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let stem = source
-        .file_stem()
-        .map(|stem| stem.to_string_lossy())
-        .unwrap_or_default();
-    let name = free_name(&dir, &clean_stem(&stem), "jpg");
+    let name = free_name(&dir, &clean_stem(stem), "jpg");
     write_new(&dir.join(&name), &bytes)?;
     // Gambar kecil boleh gagal; [`thumbnail`] membuatnya lagi bila perlu.
     if let Ok(thumb) = encode(&thumb_of(&image), THUMB_QUALITY) {
@@ -596,10 +617,16 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn decode(path: &Path) -> Result<RgbImage, String> {
-    let mut reader = ImageReader::open(path)
+    let reader = ImageReader::open(path)
         .map_err(|e| e.to_string())?
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
+    decode_from(reader)
+}
+
+fn decode_from<R: std::io::BufRead + std::io::Seek>(
+    mut reader: ImageReader<R>,
+) -> Result<RgbImage, String> {
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);

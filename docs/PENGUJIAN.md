@@ -979,3 +979,23 @@ Belum diuji:
 - Folder EasyWorship yang terpasang (bukan salinan), termasuk folder `Resources` EasyWorship 6–8.
 - Unggah 2,7 GB latar ke akun dan unduhan di komputer lain.
 - macOS.
+
+## Rilis 0.10.0 — 29 November 2026
+
+Berisi impor latar EasyWorship dan kotak cari di galeri latar (bagian di atas). Diuji di komputer pengembangan yang sama, di branch rilis yang dibuat dari `main` `605ac6f` (PR #35).
+
+- Versi workspace 0.10.0 (`Cargo.lock`: 3 crate Lentera) dan `app.manifest` 0.10.0.0.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 127 tes `lentera-core` dan tes `lentera-app` lulus. Tiga tes di `tests/server.rs` langsung selesai karena `LENTERA_TEST_SERVER` tidak diisi.
+- `THIRD-PARTY-NOTICES.txt` disusun ulang: 305 crate, tidak berubah dari 0.9.0.
+- Build rilis `lentera.exe` tanpa `LENTERA_SERVER`: 14.753.792 byte (0.9.0: 14.587.392). FileVersion / ProductVersion 0.10.0, FileDescription "Lentera".
+- Uji alur UI build rilis itu di folder kosong: 41/41, versi 0.10.0.
+- Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (16 baris, bagian `## 0.10.0`).
+- CI `main` `605ac6f` (PR #35) lulus: Inti dan Aplikasi Slint di Windows dan macOS, serta Aplikasi Win32.
+- Server, sinkron, dan format profil tidak berubah sejak `cda7a69`, yang sudah berjalan di server produksi. Server tidak perlu diperbarui untuk rilis ini.
+
+Belum diuji:
+
+- Pembaruan otomatis 0.9.0 → 0.10.0 lewat GitHub Releases, setelah rilis diterbitkan.
+- Hal yang belum diuji di bagian **Latar dari EasyWorship**: klik menu sungguhan, folder EasyWorship terpasang, unggah latar hasil impor ke akun, dan macOS.
+- PC gereja dan proyektor sungguhan.

@@ -1,6 +1,6 @@
 # Riwayat rilis
 
-## Belum dirilis
+## 0.10.0 — 29 November 2026 — beta
 
 **Latar dari EasyWorship.** **Impor → Latar dari EasyWorship** memindahkan gambar dan video latar EasyWorship ke galeri latar profil sekaligus, dan memberi lagu latarnya sendiri seperti di EasyWorship.
 
@@ -8,9 +8,13 @@
 - **Berkas yang pindah tempat dicari menurut namanya** di folder yang dipilih. Bila masih ada yang tidak ketemu, Lentera menyebut folder asalnya dan bisa mencari di folder lain sebelum mengimpor, misalnya salinan folder latar di flashdisk. Gambar EasyWorship 2009 yang aslinya hilang diambil dari salinannya di database; video yang hilang dilewati.
 - **Latar per lagu** dipasang pada lagu pustaka yang judul dan liriknya sama, atau yang judulnya hanya dipakai satu lagu. Lagu yang sudah punya latar sendiri di Lentera tidak diubah.
 - Sebelum mengimpor, Lentera menyebut jumlah gambar dan video, ukurannya, dan jumlah lagu yang diberi latar. Setelahnya, laporan lengkap bisa disimpan sebagai berkas teks.
+- Video yang tidak bisa dibuka Windows, sering MPG atau AVI lama, dilewati dan disebut di laporan. Video lebih dari 500 MB dan format yang belum didukung, misalnya MKV, juga dilewati dengan alasannya.
 - Impor boleh diulang; latar yang sudah ada tidak disalin dua kali. Dengan akun, latar baru ikut diunggah seperti latar lain. Berkas EasyWorship hanya dibaca.
+- Dicoba dengan salinan data EasyWorship 2009 dan 7: 172 latar (sekitar 2,7 GB) ditambahkan dan 47 lagu mendapat latarnya sendiri.
 
 **Cari di galeri latar.** Galeri dengan 8 latar atau lebih punya kotak cari untuk mempersempit daftar menurut nama.
+
+**Memperbarui:** pengguna 0.1.1 sampai 0.9.0 menerima versi ini lewat pembaruan otomatis; pengguna 0.1.0 memasang installer sekali. Akun yang sudah masuk tetap masuk. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk saat pertama kali dibuka, seperti di 0.7.0. Versi ini tidak mengubah format profil maupun server Lentera, jadi profil tetap bisa dibuka lagi oleh 0.5.0 sampai 0.9.0. Latar hasil impor sampai ke komputer lain dengan akun yang sama bila komputer itu memakai 0.9.0 atau lebih baru. Latar EasyWorship bisa beberapa GB: dengan akun, latar diunggah sedikit demi sedikit dan memakai ruang akun 10 GB, jadi impor jauh sebelum ibadah. Program kini sekitar 14,8 MB (0.9.0: 14,6 MB), tanpa komponen pihak ketiga baru.
 
 ## 0.9.0 — 28 November 2026 — beta
 

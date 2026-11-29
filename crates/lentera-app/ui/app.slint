@@ -336,6 +336,8 @@ component Chip inherits Rectangle {
 component SearchBox inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
+    in property <string> label: "Cari di pustaka";
+    in property <string> shortcut: "Ctrl K";
     callback edited();
     callback accepted();
     public function focus-input() {
@@ -381,7 +383,7 @@ component SearchBox inherits Rectangle {
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
-                accessible-label: "Cari di pustaka";
+                accessible-label: root.label;
                 edited => {
                     root.edited();
                 }
@@ -390,10 +392,10 @@ component SearchBox inherits Rectangle {
                 }
             }
         }
-        if root.text == "": VerticalLayout {
+        if root.text == "" && root.shortcut != "": VerticalLayout {
             alignment: center;
             Kbd {
-                text: "Ctrl K";
+                text: root.shortcut;
             }
         }
         if root.text != "": VerticalLayout {
@@ -2385,6 +2387,9 @@ export component MainWindow inherits Window {
     // Daftar gambar latar profil. Galeri dibuka untuk satu materi
     // (bg-for-item) atau untuk latar umum.
     in property <[BackgroundTile]> backgrounds;
+    // Jumlah semua latar profil; `backgrounds` hanya yang cocok dengan bg-filter.
+    in property <int> bg-total;
+    in-out property <string> bg-filter;
     in property <bool> bg-for-item;
     in property <string> bg-item-title;
     in property <bool> bg-item-own;
@@ -2509,6 +2514,7 @@ export component MainWindow inherits Window {
     callback show-item-backgrounds();
     callback use-general-background();
     callback pick-background(string);
+    callback bg-filter-edited();
     callback add-backgrounds();
     callback remove-background(string);
     callback new-item();
@@ -2521,6 +2527,7 @@ export component MainWindow inherits Window {
     callback save-now();
     callback import-lyrics();
     callback import-easyworship();
+    callback import-easyworship-backgrounds();
     callback import-verses();
     callback update-now();
     callback show-profiles();
@@ -3016,6 +3023,14 @@ export component MainWindow inherits Window {
                                 }
                             }
                             MenuRow {
+                                text: "Latar dari EasyWorship";
+                                hint: "Gambar, video, dan latar per lagu";
+                                clicked => {
+                                    import-menu.close();
+                                    root.import-easyworship-backgrounds();
+                                }
+                            }
+                            MenuRow {
                                 text: "Ayat Alkitab (.tsv)";
                                 hint: "referensi [TAB] teks, UTF-8";
                                 clicked => {
@@ -3136,7 +3151,7 @@ export component MainWindow inherits Window {
                                         font-weight: 700;
                                     }
                                     Text {
-                                        text: root.bg-for-item ? root.bg-item-title : root.backgrounds.length == 0 ? "Belum ada latar di profil ini" : root.backgrounds.length + " latar di profil ini";
+                                        text: root.bg-for-item ? root.bg-item-title : root.bg-total == 0 ? "Belum ada latar di profil ini" : root.bg-total + " latar di profil ini";
                                         color: Theme.text-3;
                                         font-size: 12px;
                                         overflow: elide;
@@ -3191,7 +3206,34 @@ export component MainWindow inherits Window {
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
-                            if root.backgrounds.length == 0: Rectangle {
+                            // Kotak cari untuk galeri yang panjang, misalnya
+                            // setelah impor latar EasyWorship.
+                            if root.bg-total >= 8: SearchBox {
+                                height: 36px;
+                                placeholder: "Cari latar menurut nama";
+                                label: "Cari latar";
+                                shortcut: "";
+                                text <=> root.bg-filter;
+                                edited => {
+                                    root.bg-filter-edited();
+                                }
+                            }
+                            if root.bg-total > 0 && root.backgrounds.length == 0: Rectangle {
+                                vertical-stretch: 1;
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                Text {
+                                    x: 24px;
+                                    width: parent.width - 48px;
+                                    text: "Tidak ada latar yang namanya memuat “" + root.bg-filter + "”.";
+                                    color: Theme.text-3;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                            if root.bg-total == 0: Rectangle {
                                 vertical-stretch: 1;
                                 border-radius: 12px;
                                 border-width: 1px;

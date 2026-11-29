@@ -1,5 +1,5 @@
-//! Impor dari EasyWorship: lagu (EasyWorship 2009, 6, 7, dan 8) dan Alkitab
-//! (`.ewb`).
+//! Impor dari EasyWorship: lagu (EasyWorship 2009, 6, 7, dan 8), latar
+//! gambar dan video ([`backgrounds`]), dan Alkitab (`.ewb`).
 //!
 //! Berkas EasyWorship hanya dibaca, tidak pernah diubah. Basis data SQLite
 //! dibuka dengan `immutable=1`: tanpa kunci dan tanpa berkas jurnal, jadi
@@ -16,10 +16,12 @@
 //! Alkitab `.ewb` ada di `C:\ProgramData\Softouch\EasyWorship\Plugins\Bibles`
 //! (2009), `EasyWorship.v7\Plugins\Bibles`, atau `EasyWorship.v8\Plugins\Bibles`.
 
+pub mod backgrounds;
 mod bible;
 mod paradox;
 mod rtf;
 
+pub use backgrounds::{SearchIndex, plan_backgrounds, scan_backgrounds};
 pub use bible::read_bible;
 
 use rusqlite::{Connection, OpenFlags, types::ValueRef};

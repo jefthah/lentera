@@ -19,7 +19,7 @@ pub struct SongImport {
 
 /// Huruf dan angka saja, huruf kecil: "Kasih-Mu, Tuhan!" menjadi
 /// "kasihmutuhan". Dipakai untuk mengenali lagu yang sama.
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -27,7 +27,7 @@ fn fold(text: &str) -> String {
 }
 
 /// Judul tanpa nomor pembeda di belakang: "Kasih (2)" menjadi "Kasih".
-fn base_title(title: &str) -> &str {
+pub(crate) fn base_title(title: &str) -> &str {
     let title = title.trim_end();
     if let Some(inner) = title.strip_suffix(')')
         && let Some(open) = inner.rfind(" (")

@@ -948,3 +948,34 @@ Belum diuji:
 - Klik mouse sungguhan pada baris menu susunan.
 - Pembaruan otomatis 0.8.0 → 0.9.0 lewat GitHub Releases, setelah rilis diterbitkan.
 - PC gereja dan proyektor sungguhan.
+
+## Latar dari EasyWorship — 29 November 2026
+
+Belum dirilis. Diuji di komputer pengembangan yang sama (Windows 11, dua monitor) dengan salinan data EasyWorship milik pengembang di SSD eksternal (`F:\Lentera-Export`: database EasyWorship 2009 dan 7, serta salinan gambar dan video yang diekspor terpisah). Salinan itu hanya dibaca. Profil uji dibuat di folder sementara lalu dihapus; profil Lentera sungguhan tidak disentuh.
+
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 127 tes `lentera-core` lulus (4 baru). Tes buatan:
+  - blob Paradox di berkas `.MB`;
+  - galeri dan latar per lagu EasyWorship 2009, dengan gambar di database dan video yang dicari menurut nama;
+  - pustaka media, tema, dan tata letak lagu EasyWorship 7 (SQLite), tanpa gambar slide presentasi;
+  - pencarian nama berkas: huruf besar/kecil, spasi ganda, nama panjang yang terpotong, pilihan menurut ukuran, video lebih dari 500 MB, dan gambar yang dicatat EasyWorship sebagai video.
+- Uji alur UI build `ci` di folder kosong: 41/41.
+- Uji data asli (`real_easyworship_background_import` di `crates/lentera-app/src/latar_easyworship.rs`, `--ignored`). Alurnya sama dengan menu, tanpa dialog. Folder yang dipilih adalah `F:\Lentera-Export`:
+  - Lagu diimpor dulu dari kedua database: 509 lagu EasyWorship 2009, lalu 91 lagu EasyWorship 7.
+  - 5 database ditemukan dan dibaca dalam 77 ms (dari cache disk).
+  - Rencana: 83 gambar dan 122 video, sekitar 2,7 GB, dengan 27 gambar diambil dari salinannya di database EasyWorship 2009. 51 lagu akan diberi latar; 84 lagu tetap memakai latar umum; 27 latar warna, gradien, atau tekstur tidak dibawa.
+  - Tidak ketemu: 70 berkas, terbanyak dari `D:\Background EW\CAMPUR` (31 berkas, 64 lagu), `E:\bacground easy worship\video back ground` (3 berkas, 9 lagu), dan `D:\Background EW\Salib` (3 berkas, 6 lagu). Drive asal itu tidak ada di salinan.
+  - Tidak bisa dipakai: 7 berkas (3 video lebih dari 500 MB, 2 MKV, 2 tanpa ekstensi yang dikenal).
+  - Penyalinan ke profil uji selesai dalam 101 detik: 172 latar baru, 13 berkas sama persis dengan latar lain (tidak disalin dua kali), dan 20 video MPG/AVI gagal karena tidak bisa dibuka Windows. Angka ini sesuai uji MPG/AVI 0.9.0, ketika 40 dari 60 video bisa dipakai.
+  - 47 lagu diberi latar. Empat lagu lain memakai video yang gagal tadi.
+  - Jumlah berkas di folder `backgrounds` sama dengan jumlah latar baru.
+  - Impor diulang: 47 lagu dipertahankan, dan semua gambar serta video yang dicoba lagi dikenali sebagai sudah ada.
+  - Laporan teks berisi database, folder pencarian, daftar lagu dan latarnya, berkas yang gagal, yang tidak ketemu (dengan jumlah lagu), dan yang tidak bisa dipakai beserta alasannya.
+- Dari rancangan: 177 dari 182 "gambar tema" EasyWorship 7 ternyata gambar slide dari 10 presentasi khotbah yang diimpor (`presentation_type` 10). Gambar slide itu tidak dibawa. Latar tema sungguhan sebagian besar video, dan video itu ikut.
+
+Belum diuji:
+
+- Alur lewat menu dengan klik sungguhan: pemilih folder, ringkasan Ya / Tidak / Batal, folder pencarian tambahan, kemajuan di bilah status, laporan, dan kotak cari galeri. Izin kontrol layar untuk uji ini tidak diberikan.
+- Folder EasyWorship yang terpasang (bukan salinan), termasuk folder `Resources` EasyWorship 6–8.
+- Unggah 2,7 GB latar ke akun dan unduhan di komputer lain.
+- macOS.

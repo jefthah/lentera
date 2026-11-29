@@ -1,11 +1,12 @@
 //! Pembaca tabel Paradox, format database EasyWorship 2009.
 //!
-//! Hanya membaca, dan hanya tipe kolom yang dipakai tabel lagu: teks
-//! (Alpha), bilangan bulat, logika, dan memo. Memo yang panjang disimpan di
-//! berkas `.MB` di sebelah berkas `.DB`. Kolom lain (gambar, tanggal, dan
-//! sebagainya) dibaca sebagai [`Value::Other`].
+//! Hanya membaca, dan hanya tipe kolom yang dipakai tabel lagu dan latar:
+//! teks (Alpha), bilangan bulat, logika, memo, dan blob (gambar). Memo dan
+//! blob yang panjang disimpan di berkas `.MB` di sebelah berkas `.DB`. Kolom
+//! lain (tanggal dan sebagainya) dibaca sebagai [`Value::Other`].
 
 use super::cp1252_string;
+use std::ops::Range;
 
 /// Nilai satu kolom.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub(super) enum Value {
     Text(String),
     Int(i64),
     Bool(bool),
+    /// Letak isi blob (misalnya gambar JPEG) di berkas `.MB`.
+    Blob(Range<usize>),
     Other,
 }
 
@@ -22,6 +25,27 @@ impl Value {
         match self {
             Value::Text(text) => text,
             _ => "",
+        }
+    }
+
+    pub fn int(&self) -> Option<i64> {
+        match self {
+            Value::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn blob(&self) -> Option<Range<usize>> {
+        match self {
+            Value::Blob(range) => Some(range.clone()),
+            _ => None,
         }
     }
 }
@@ -154,19 +178,36 @@ fn value(kind: u8, b: &[u8], memo: Option<&[u8]>) -> Value {
             Some(&x) => Value::Bool(x == 0x81),
         },
         // Memo dan Formatted Memo.
-        0x0C | 0x0E => match blob(b, memo) {
-            Some(data) => {
-                let end = data.iter().rposition(|&x| x != 0).map_or(0, |i| i + 1);
-                Value::Text(cp1252_string(&data[..end]))
-            }
+        0x0C | 0x0E => {
+            let data = match blob(b, memo) {
+                Some(Span::Field(range)) => &b[range],
+                Some(Span::Memo(range)) => memo.map_or(&[][..], |mb| &mb[range]),
+                None => return Value::Null,
+            };
+            let end = data.iter().rposition(|&x| x != 0).map_or(0, |i| i + 1);
+            Value::Text(cp1252_string(&data[..end]))
+        }
+        // BLOB, OLE, dan Graphic, misalnya gambar latar EasyWorship 2009.
+        // Hanya letaknya di berkas `.MB` yang dicatat; isinya bisa puluhan MB.
+        0x0D | 0x0F | 0x10 => match blob(b, memo) {
+            Some(Span::Memo(range)) => Value::Blob(range),
+            Some(Span::Field(_)) => Value::Other,
             None => Value::Null,
         },
         _ => Value::Other,
     }
 }
 
-/// Isi memo: pendek di dalam baris, panjang di berkas `.MB`.
-fn blob<'a>(field: &'a [u8], memo: Option<&'a [u8]>) -> Option<&'a [u8]> {
+/// Letak isi kolom memo atau blob.
+enum Span {
+    /// Di dalam kolom itu sendiri (isi pendek).
+    Field(Range<usize>),
+    /// Di berkas `.MB`.
+    Memo(Range<usize>),
+}
+
+/// Isi memo atau blob: pendek di dalam baris, panjang di berkas `.MB`.
+fn blob(field: &[u8], memo: Option<&[u8]>) -> Option<Span> {
     if field.len() < 10 {
         return None;
     }
@@ -178,7 +219,7 @@ fn blob<'a>(field: &'a [u8], memo: Option<&'a [u8]>) -> Option<&'a [u8]> {
     }
     let length = length as usize;
     if length <= leader {
-        return field.get(..length);
+        return Some(Span::Field(0..length));
     }
     let mb = memo?;
     let index = offset & 0xFF;
@@ -193,7 +234,8 @@ fn blob<'a>(field: &'a [u8], memo: Option<&'a [u8]>) -> Option<&'a [u8]> {
         }
         block + *mb.get(block + 12 + index * 5)? as usize * 16
     };
-    mb.get(start..start.checked_add(length)?)
+    let end = start.checked_add(length)?;
+    (end <= mb.len()).then_some(Span::Memo(start..end))
 }
 
 #[cfg(test)]
@@ -206,12 +248,15 @@ pub(super) mod tests {
     /// Membuat tabel Paradox 7 kecil (satu blok data) untuk pengujian.
     pub fn table(fields: &[Field], records: &[Vec<u8>]) -> Vec<u8> {
         let record_size: usize = fields.iter().map(|f| f.2 as usize).sum();
+        // Satu blok data, sebesar yang perlu (Paradox: 1 sampai 32 KB).
+        let block_kb = (6 + records.len() * record_size).div_ceil(1024).max(1);
+        assert!(block_kb <= 32, "terlalu banyak baris untuk satu blok");
         let header_size = 0x800;
         let mut db = vec![0u8; header_size];
         db[0..2].copy_from_slice(&(record_size as u16).to_le_bytes());
         db[2..4].copy_from_slice(&(header_size as u16).to_le_bytes());
         db[4] = 0;
-        db[5] = 1; // blok 1 KB
+        db[5] = block_kb as u8;
         db[6..10].copy_from_slice(&(records.len() as i32).to_le_bytes());
         db[0x0E..0x10].copy_from_slice(&1u16.to_le_bytes());
         db[0x21..0x23].copy_from_slice(&(fields.len() as u16).to_le_bytes());
@@ -227,7 +272,7 @@ pub(super) mod tests {
             db[p..p + f.0.len()].copy_from_slice(f.0.as_bytes());
             p += f.0.len() + 1;
         }
-        let mut block = vec![0u8; 1024];
+        let mut block = vec![0u8; block_kb * 1024];
         let added = (records.len() as i16 - 1) * record_size as i16;
         block[4..6].copy_from_slice(&added.to_le_bytes());
         for (i, record) in records.iter().enumerate() {
@@ -296,6 +341,35 @@ pub(super) mod tests {
         // Tanpa berkas .MB, memo panjang kosong.
         let t = read(&table(&fields, &records), None).unwrap();
         assert_eq!(t.rows[1][2], Value::Null);
+    }
+
+    #[test]
+    fn records_where_blobs_are() {
+        let picture = [
+            0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+        ];
+        let mut mb = vec![0u8; 0x100];
+        mb.push(2);
+        mb.extend([0u8; 8]);
+        mb.extend(picture);
+        let fields = [("BK Bitmap", 0x10, 20), ("BK Type", 0x03, 2)];
+        let mut short = vec![0u8; 2];
+        short[0] = 0x80;
+        short[1] = 4;
+        let records = vec![
+            [memo_field(20, 0x100, picture.len()), short.clone()].concat(),
+            [vec![0u8; 20], short].concat(),
+        ];
+        let t = read(&table(&fields, &records), Some(&mb)).unwrap();
+        let range = t.rows[0][0].blob().unwrap();
+        assert_eq!(&mb[range], picture);
+        assert_eq!(t.rows[0][1].int(), Some(4));
+        assert_eq!(t.rows[1][0], Value::Null);
+
+        // Blob yang melewati akhir berkas .MB tidak dipakai.
+        mb.truncate(mb.len() - 1);
+        let t = read(&table(&fields, &records), Some(&mb)).unwrap();
+        assert_eq!(t.rows[0][0], Value::Null);
     }
 
     #[test]

@@ -47,12 +47,17 @@ fn blob_field(mb: &mut Vec<u8>, data: Option<&[u8]>) -> Vec<u8> {
     }
 }
 
+/// Lebar kolom letak berkas di galeri buatan: paling lebar yang bisa di
+/// Paradox, karena letak folder sementara (di macOS sekitar 90 karakter)
+/// ikut ditulis.
+const GALLERY_PATH: usize = 255;
+
 /// Galeri latar EasyWorship 2009: (jenis, letak berkas, gambar di database).
 fn gallery_2009(dir: &Path, rows: &[(i16, &str, Option<&[u8]>)]) {
     let fields = [
         ("Index", 0x03, 2),
         ("BK Type", 0x03, 2),
-        ("BK Bitmap Name", 0x01, 80),
+        ("BK Bitmap Name", 0x01, GALLERY_PATH as u8),
         ("BK Bitmap", 0x10, 20),
     ];
     let mut mb = Vec::new();
@@ -60,10 +65,11 @@ fn gallery_2009(dir: &Path, rows: &[(i16, &str, Option<&[u8]>)]) {
         .iter()
         .enumerate()
         .map(|(i, (kind, path, picture))| {
+            assert!(path.len() <= GALLERY_PATH, "letak terlalu panjang: {path}");
             [
                 short(i as i16),
                 short(*kind),
-                alpha(path.as_bytes(), 80),
+                alpha(path.as_bytes(), GALLERY_PATH),
                 blob_field(&mut mb, *picture),
             ]
             .concat()

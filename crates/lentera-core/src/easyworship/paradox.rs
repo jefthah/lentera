@@ -248,12 +248,15 @@ pub(super) mod tests {
     /// Membuat tabel Paradox 7 kecil (satu blok data) untuk pengujian.
     pub fn table(fields: &[Field], records: &[Vec<u8>]) -> Vec<u8> {
         let record_size: usize = fields.iter().map(|f| f.2 as usize).sum();
+        // Satu blok data, sebesar yang perlu (Paradox: 1 sampai 32 KB).
+        let block_kb = (6 + records.len() * record_size).div_ceil(1024).max(1);
+        assert!(block_kb <= 32, "terlalu banyak baris untuk satu blok");
         let header_size = 0x800;
         let mut db = vec![0u8; header_size];
         db[0..2].copy_from_slice(&(record_size as u16).to_le_bytes());
         db[2..4].copy_from_slice(&(header_size as u16).to_le_bytes());
         db[4] = 0;
-        db[5] = 1; // blok 1 KB
+        db[5] = block_kb as u8;
         db[6..10].copy_from_slice(&(records.len() as i32).to_le_bytes());
         db[0x0E..0x10].copy_from_slice(&1u16.to_le_bytes());
         db[0x21..0x23].copy_from_slice(&(fields.len() as u16).to_le_bytes());
@@ -269,7 +272,7 @@ pub(super) mod tests {
             db[p..p + f.0.len()].copy_from_slice(f.0.as_bytes());
             p += f.0.len() + 1;
         }
-        let mut block = vec![0u8; 1024];
+        let mut block = vec![0u8; block_kb * 1024];
         let added = (records.len() as i16 - 1) * record_size as i16;
         block[4..6].copy_from_slice(&added.to_le_bytes());
         for (i, record) in records.iter().enumerate() {

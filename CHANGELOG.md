@@ -1,11 +1,13 @@
 # Riwayat rilis
 
-## Belum dirilis
+## 0.10.1 — 30 November 2026 — beta
 
 **Video MPG kecil dari EasyWorship kini bisa dipakai.** Windows menolak video MPG tanpa suara yang lebih kecil dari 3 MB, walaupun videonya utuh. Banyak latar EasyWorship lama seperti itu. Lentera kini menyimpan video seperti ini dengan tambahan *padding* MPEG di ujungnya sampai 3 MB, sehingga Windows mau membukanya. Gambar videonya tidak berubah, dan berkas aslinya tidak disentuh.
 
 - Bila impor latar EasyWorship pernah melewati video MPG dengan pesan "video tidak bisa dibuka", ulangi **Impor → Latar dari EasyWorship**. Video itu kini ikut masuk dan dipasang ke lagunya. Latar yang sudah ada tidak disalin dua kali.
 - Dicoba dengan salinan data EasyWorship yang sama dengan 0.10.0: 191 latar ditambahkan (sebelumnya 172), dan 51 lagu mendapat latarnya sendiri (sebelumnya 47). Satu video AVI lama tetap ditolak karena kodeknya (Indeo 5) tidak didukung Windows; ubah video seperti itu ke MP4.
+
+**Memperbarui:** pengguna 0.1.1 sampai 0.10.0 menerima versi ini lewat pembaruan otomatis; pengguna 0.1.0 memasang installer sekali. Akun yang sudah masuk tetap masuk. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk saat pertama kali dibuka, seperti di 0.7.0. Versi ini tidak mengubah format profil maupun server Lentera, jadi profil tetap bisa dibuka lagi oleh 0.5.0 sampai 0.10.0. Video MPG yang ditambahkan lewat 0.10.1 sudah berisi padding, jadi ikut tersinkron dan bisa diputar juga di komputer dengan akun yang sama yang masih memakai 0.9.0 atau 0.10.0. Program tetap sekitar 14,8 MB, tanpa komponen pihak ketiga baru.
 
 ## 0.10.0 — 29 November 2026 — beta
 

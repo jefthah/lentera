@@ -108,7 +108,7 @@ Untuk semua gambar latar:
 - Saat slide berganti, video terus berjalan selama latarnya sama. Video berhenti saat proyektor ditutup atau digelapkan, lalu mulai lagi dari awal.
 - **Layar jemaat** di kolom kanan ikut bergerak, tetapi dengan lebih sedikit frame supaya ringan. Slide, pratinjau, dan galeri memakai gambar diam dari detik pertama video; galeri memberi tanda **Video**.
 - Pakai video 1080p (1920×1080). Video yang lebih besar, misalnya 4K, tetap diperkecil ke 1920×1080 saat diputar, tetapi butuh jauh lebih banyak memori dan CPU. Video MP4 dengan codec H.264 paling aman; codec lain harus didukung Windows di komputer itu.
-- Video MPG dan AVI dari EasyWorship lama bisa dipakai bila Windows bisa membukanya. Video yang tidak bisa dibuka ditolak dengan pesan saat ditambahkan. Video lama ini biasanya kecil (misalnya 320×240), jadi terlihat buram di proyektor.
+- Video MPG dan AVI dari EasyWorship lama bisa dipakai bila Windows bisa membukanya. Windows menolak MPG tanpa suara yang lebih kecil dari 3 MB; Lentera menyimpan video seperti itu dengan tambahan *padding* MPEG sampai 3 MB supaya bisa diputar, tanpa mengubah gambarnya atau berkas aslinya. Video yang tetap tidak bisa dibuka, misalnya AVI berkodek Indeo lama, ditolak dengan pesan saat ditambahkan; ubah ke MP4 dulu. Video lama ini biasanya kecil (misalnya 320×240), jadi terlihat buram di proyektor.
 - Paling besar 500 MB per video. Video disalin apa adanya ke folder profil, tanpa diperkecil, jadi galeri dengan banyak video memakan ruang disk.
 - Bila video tidak bisa diputar, misalnya rusak atau codecnya tidak dikenal, Lentera memberi pesan dan proyektor memakai gambar diamnya.
 - Uji video di komputer dan proyektor gereja sebelum ibadah. Dengan video, Lentera memakai sekitar 200 MiB RAM.

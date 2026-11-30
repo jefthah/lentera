@@ -1034,3 +1034,25 @@ Belum diuji:
 
 - Impor ulang lewat menu di profil sungguhan, dan unggahan MPG berpadding ke akun.
 - MPEG-2 kecil tanpa suara. Tidak ada contohnya di data EasyWorship, tetapi paket padding yang sama sah untuk MPEG-2.
+
+## Rilis 0.10.1 — 30 November 2026
+
+Berisi perbaikan video MPG kecil tanpa suara (bagian di atas). Diuji di komputer pengembangan yang sama, di branch rilis yang dibuat dari `main` `5b5f227` (PR #37).
+
+- Versi workspace 0.10.1 (`Cargo.lock`: 3 crate Lentera) dan `app.manifest` 0.10.1.0.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 129 tes `lentera-core` dan tes `lentera-app` lulus. Tiga tes di `tests/server.rs` langsung selesai karena `LENTERA_TEST_SERVER` tidak diisi.
+- `THIRD-PARTY-NOTICES.txt` disusun ulang: 305 crate, tidak berubah dari 0.10.0.
+- Build rilis `lentera.exe` tanpa `LENTERA_SERVER`: 14.757.376 byte (0.10.0: 14.753.792). FileVersion / ProductVersion 0.10.1, FileDescription "Lentera".
+- Uji alur UI build rilis itu di folder kosong, versi 0.10.1:
+  - 41/41 tanpa video;
+  - 46/46 dengan `001_JumpBack.mpg` asli, salah satu MPG yang ditolak 0.10.0.
+- Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (9 baris, bagian `## 0.10.1`).
+- CI `main` `5b5f227` (PR #37) lulus: Inti dan Aplikasi Slint di Windows dan macOS, serta Aplikasi Win32.
+- Sejak `v0.10.0` hanya `background.rs`, `main.rs`, `video.rs`, dan dokumen yang berubah. Server, sinkron, dan format profil tidak berubah, jadi server tidak perlu diperbarui.
+
+Belum diuji:
+
+- Pembaruan otomatis 0.10.0 → 0.10.1 lewat GitHub Releases, setelah rilis diterbitkan.
+- Impor ulang latar EasyWorship lewat menu di profil sungguhan, lalu unggahan MPG berpadding ke akun dan pemutarannya di komputer lain.
+- PC gereja dan proyektor sungguhan.

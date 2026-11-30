@@ -999,3 +999,38 @@ Belum diuji:
 - Pembaruan otomatis 0.9.0 → 0.10.0 lewat GitHub Releases, setelah rilis diterbitkan.
 - Hal yang belum diuji di bagian **Latar dari EasyWorship**: klik menu sungguhan, folder EasyWorship terpasang, unggah latar hasil impor ke akun, dan macOS.
 - PC gereja dan proyektor sungguhan.
+
+## Video MPG kecil tanpa suara — 30 November 2026
+
+Belum dirilis. Dari laporan impor latar pengguna di 0.10.0: 20 video gagal dengan pesan "video tidak bisa dibuka". Diselidiki dan diuji di komputer pengembangan yang sama (Windows 11) dengan salinan data EasyWorship di `F:\Lentera-Export`, yang hanya dibaca. Profil uji dibuat di folder sementara.
+
+- Penyebab: Media Foundation sudah gagal di `MFCreateSourceReaderFromURL` dengan `0xC00D36E5` (`MF_E_INVALID_POSITION`), sebelum tahap decoder. Ke-19 MPG yang gagal adalah MPEG-1 (18 berukuran 320×240, 1 berukuran 640×480); ffprobe membaca semuanya tanpa galat.
+- Aturannya diuji pada seluruh 52 MPG unik di salinan itu, tanpa pengecualian:
+  - tanpa suara dan di bawah 3 MiB (3.145.728 byte): 19 gagal;
+  - tanpa suara dan 3 MiB atau lebih: 9 bisa dibuka;
+  - dengan suara: 24 bisa dibuka.
+- Pembuktian dengan `002_JumpBack.mpg`, yang tadinya bisa dibuka:
+  - dipotong menjadi 3.000.000 byte, berkas itu gagal; dipotong tepat 3 MiB, berkas itu bisa dibuka lagi;
+  - remux ffmpeg (`-c copy`) dan mengubah flag system header tidak berpengaruh.
+- Video ke-20, `47.avi`, memakai kodek Indeo 5 (`IV50`). Windows tidak punya decodernya (`0xC00D5212`), jadi video ini tetap ditolak.
+- Perbaikan: `background::padded_mpeg` menambahkan paket padding MPEG (`00 00 01 BE`) sebelum kode akhir sampai berkas tepat 3 MiB. `add_background_file` memakainya hanya bila gambar diam video gagal dibuat. Salinan berpadding ditulis ke folder sementara, dibuka, lalu disimpan sebagai latar dengan nama aslinya.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 129 tes `lentera-core` lulus, termasuk 2 tes baru:
+  - ukuran akhir tepat 3 MiB, dengan dan tanpa kode akhir, termasuk sisa ruang yang hampir pas satu paket penuh;
+  - video yang sudah cukup besar, bukan MPEG program stream, dan berkas MP4/AVI tidak diubah.
+- Uji data asli (`real_easyworship_background_import`, folder `F:\Lentera-Export`):
+  - 191 latar baru (0.10.0: 172), 13 sama persis, dan hanya 1 gagal (`47.avi`);
+  - 51 lagu diberi latar (0.10.0: 47); tidak ada lagi lagu yang latarnya gagal;
+  - 19 MPG tersimpan tepat 3.145.728 byte;
+  - impor diulang: 51 lagu dipertahankan, dan 88 berkas yang dicoba lagi dikenali sebagai sudah ada.
+- Dua MPG tersimpan diputar 22 detik (`LENTERA_TEST_VIDEO_SECONDS=22`), lebih dari dua kali panjangnya:
+  - `003_JumpBack.mpg` (9,2 detik): 547 frame, sekitar 25 fps sesuai videonya;
+  - `easterflower.mpg` (10 detik): 657 frame, sekitar 30 fps.
+
+  Pemutaran ulang berjalan tanpa galat.
+- Uji alur UI build `ci` di folder kosong: 41/41 tanpa video. Dengan `LENTERA_SMOKE_VIDEO` berisi `001_JumpBack.mpg` asli, salah satu yang dulu ditolak, hasilnya 46/46: video ditambahkan beserta gambar diamnya dan berputar di proyektor.
+
+Belum diuji:
+
+- Impor ulang lewat menu di profil sungguhan, dan unggahan MPG berpadding ke akun.
+- MPEG-2 kecil tanpa suara. Tidak ada contohnya di data EasyWorship, tetapi paket padding yang sama sah untuk MPEG-2.

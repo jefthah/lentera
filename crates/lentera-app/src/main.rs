@@ -235,12 +235,36 @@ fn smoke_video() -> Option<PathBuf> {
 /// Menambahkan satu gambar atau video ke latar profil. Dijalankan di thread
 /// lain: memperkecil foto atau membuka video butuh waktu di PC lemah.
 fn add_background_file(profile_dir: &Path, path: &Path) -> Result<Added, String> {
-    if background::is_video_file(path) {
-        let poster = video::poster(path)?;
-        background::add_video(profile_dir, path, &poster)
-    } else {
-        background::add(profile_dir, path)
+    if !background::is_video_file(path) {
+        return background::add(profile_dir, path);
     }
+    match video::poster(path) {
+        Ok(poster) => background::add_video(profile_dir, path, &poster),
+        Err(e) => add_padded_mpeg(profile_dir, path).unwrap_or(Err(e)),
+    }
+}
+
+/// Windows menolak MPG kecil tanpa suara (lihat [`background::padded_mpeg`]).
+/// Salinan berpadding ditulis ke folder sementara dengan nama yang sama,
+/// dicoba dibuka, lalu ditambahkan sebagai latar. `None` bila berkas itu
+/// bukan MPG seperti itu atau salinannya tetap tidak bisa dibuka; pesan
+/// galat aslinya yang dipakai.
+fn add_padded_mpeg(profile_dir: &Path, path: &Path) -> Option<Result<Added, String>> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if !video::SUPPORTED {
+        return None;
+    }
+    let bytes = background::padded_mpeg(path).ok()??;
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("lentera-mpg-{}-{n}", std::process::id()));
+    let copy = dir.join(path.file_name()?);
+    let result = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&copy, bytes))
+        .ok()
+        .and_then(|()| video::poster(&copy).ok())
+        .map(|poster| background::add_video(profile_dir, &copy, &poster));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }
 
 /// "Monitor 2" di tombol status proyektor; kosong bila monitor tidak terbaca.

@@ -523,12 +523,19 @@ mod tests {
 
     /// Membuka video sungguhan, yang tidak ada di repositori:
     /// `LENTERA_TEST_VIDEO=<berkas>[;<berkas>…] cargo test -p lentera-app real_video -- --ignored --nocapture`
+    ///
+    /// Setiap video diputar 4 detik, atau `LENTERA_TEST_VIDEO_SECONDS` detik
+    /// untuk menguji pemutaran ulang video pendek.
     #[test]
     #[ignore = "butuh video uji di LENTERA_TEST_VIDEO"]
     fn real_video_gives_poster_and_frames() {
         use std::sync::atomic::AtomicU64;
         use std::time::{Duration, Instant};
         let list = std::env::var("LENTERA_TEST_VIDEO").expect("LENTERA_TEST_VIDEO");
+        let seconds = std::env::var("LENTERA_TEST_VIDEO_SECONDS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(4);
         for file in list.split(';').filter(|f| !f.is_empty()) {
             let path = PathBuf::from(file);
             let t0 = Instant::now();
@@ -558,10 +565,10 @@ mod tests {
                 },
                 move |e| *e2.lock().unwrap() = Some(e),
             );
-            std::thread::sleep(Duration::from_secs(4));
+            std::thread::sleep(Duration::from_secs(seconds));
             player.stop_and_wait();
             println!(
-                "{file}: {} frame dalam 4 detik, ukuran {:?}, galat {:?}",
+                "{file}: {} frame dalam {seconds} detik, ukuran {:?}, galat {:?}",
                 frames.load(Ordering::Relaxed),
                 size.lock().unwrap(),
                 error.lock().unwrap()

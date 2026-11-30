@@ -11,7 +11,8 @@
 //! Berkas asli tidak diubah. Untuk gambar, Lentera menyimpan salinan JPEG yang
 //! sudah diputar sesuai EXIF dan diperkecil secukupnya untuk menutup layar
 //! 1920×1080, supaya cepat dibuka dan hemat RAM di komputer yang lemah. Video
-//! disalin apa adanya. Inti tidak bisa membuka video, jadi gambar diamnya
+//! disalin apa adanya, kecuali MPEG kecil yang ditolak Windows (lihat
+//! [`padded_mpeg`]). Inti tidak bisa membuka video, jadi gambar diamnya
 //! (satu frame) dibuat oleh aplikasi dan diserahkan ke [`add_video`] atau
 //! [`save_poster`]. Gambar diam itu yang tampil di slide, pratinjau, dan daftar;
 //! hanya proyektor yang memutar videonya. Yang disimpan di pustaka hanya nama
@@ -46,6 +47,11 @@ pub(crate) const DOWNLOADS_DIR: &str = ".unduh";
 pub const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "m4v", "mov", "wmv", "mpg", "mpeg", "avi"];
 /// Video yang lebih besar dari ini ditolak. Video latar biasanya 5–100 MB.
 pub const MAX_VIDEO_BYTES: u64 = 500 * 1024 * 1024;
+/// Media Foundation (Windows) menolak MPEG program stream tanpa suara yang
+/// lebih kecil dari ini (`MF_E_INVALID_POSITION` saat dibuka), walaupun isinya
+/// utuh. Diukur pada 52 video MPG EasyWorship: semua yang tanpa suara dan lebih
+/// kecil ditolak, yang lain bisa dibuka. Lihat [`padded_mpeg`].
+pub const MPEG_MIN_BYTES: usize = 3 * 1024 * 1024;
 /// Layar yang harus bisa ditutup penuh oleh gambar tanpa terlihat kabur.
 pub const SCREEN: (u32, u32) = (1920, 1080);
 /// Sisi terpanjang yang disimpan, untuk gambar panorama yang sangat lebar.
@@ -432,6 +438,60 @@ pub fn label(name: &str) -> &str {
 fn video_extension(path: &Path) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     VIDEO_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
+}
+
+/// Isi video MPG `source` yang dipanjangkan sampai [`MPEG_MIN_BYTES`] dengan
+/// paket padding MPEG (`00 00 01 BE`), supaya bisa dibuka Media Foundation.
+/// Paket padding bagian resmi format MPEG-1 dan MPEG-2 dan dilewati semua
+/// pemutar, jadi gambarnya tidak berubah. Paket ditaruh sebelum kode akhir
+/// `00 00 01 B9` bila ada.
+///
+/// `Ok(None)` bila berkas bukan MPEG program stream (`.mpg`/`.mpeg` berawalan
+/// `00 00 01 BA`) atau sudah cukup besar.
+pub fn padded_mpeg(source: &Path) -> Result<Option<Vec<u8>>, String> {
+    const PACK: [u8; 4] = [0, 0, 1, 0xBA];
+    const END: [u8; 4] = [0, 0, 1, 0xB9];
+    const PADDING: [u8; 4] = [0, 0, 1, 0xBE];
+    if !matches!(video_extension(source).as_deref(), Some("mpg" | "mpeg")) {
+        return Ok(None);
+    }
+    let shown = display_name(source);
+    let size = fs::metadata(source)
+        .map_err(|e| format!("{shown}: {e}"))?
+        .len();
+    if size >= MPEG_MIN_BYTES as u64 {
+        return Ok(None);
+    }
+    let mut bytes = fs::read(source).map_err(|e| format!("{shown}: {e}"))?;
+    if !bytes.starts_with(&PACK) || bytes.len() >= MPEG_MIN_BYTES {
+        return Ok(None);
+    }
+    let end = bytes.ends_with(&END);
+    if end {
+        bytes.truncate(bytes.len() - END.len());
+    }
+    let tail = if end { END.len() } else { 0 };
+    bytes.reserve(MPEG_MIN_BYTES - bytes.len());
+    // Kepala paket 6 byte; panjang isinya paling banyak 65.535 byte.
+    const HEAD: usize = 6;
+    const MAX: usize = u16::MAX as usize;
+    while bytes.len() + tail < MPEG_MIN_BYTES {
+        let room = MPEG_MIN_BYTES - bytes.len() - tail;
+        // Paket terakhir mengisi sisanya tepat. Sebelumnya, sisakan paling
+        // sedikit satu kepala paket supaya ukuran akhirnya pas.
+        let len = if room <= HEAD + MAX {
+            room.saturating_sub(HEAD)
+        } else {
+            (room - 2 * HEAD).min(MAX)
+        };
+        bytes.extend_from_slice(&PADDING);
+        bytes.extend_from_slice(&(len as u16).to_be_bytes());
+        bytes.resize(bytes.len() + len, 0xFF);
+    }
+    if end {
+        bytes.extend_from_slice(&END);
+    }
+    Ok(Some(bytes))
 }
 
 /// Nama dipisah di titik terakhir: ("Salib senja", "jpg").
@@ -1024,6 +1084,86 @@ mod tests {
             Added::New("Paskah.wmv".into())
         );
         assert_eq!(list(&profile), ["Natal (2).mp4", "Natal.jpg", "Paskah.wmv"]);
+    }
+
+    /// MPEG-1 program stream kecil tanpa suara: pack header, system header,
+    /// satu paket video berisi `video` byte, lalu kode akhir bila `end`.
+    fn mpeg(video: usize, end: bool) -> Vec<u8> {
+        let mut b = vec![0, 0, 1, 0xBA, 0x21, 0, 1, 0, 1, 0x80, 0x1F, 0x4B];
+        b.extend_from_slice(&[
+            0, 0, 1, 0xBB, 0, 9, 0x80, 0x1F, 0x4B, 0, 0x21, 0xFF, 0xE0, 0xE0, 0xE6,
+        ]);
+        let mut left = video;
+        while left > 0 {
+            let len = left.min(2000);
+            b.extend_from_slice(&[0, 0, 1, 0xE0]);
+            b.extend_from_slice(&(len as u16).to_be_bytes());
+            b.extend((0..len).map(|i| (i % 251) as u8));
+            left -= len;
+        }
+        if end {
+            b.extend_from_slice(&[0, 0, 1, 0xB9]);
+        }
+        b
+    }
+
+    /// Memeriksa bahwa setelah `prefix` hanya ada paket padding yang utuh,
+    /// diikuti `tail`.
+    fn only_padding_after(padded: &[u8], prefix: usize, tail: &[u8]) {
+        let body = &padded[..padded.len() - tail.len()];
+        assert!(padded.ends_with(tail));
+        let mut at = prefix;
+        while at < body.len() {
+            assert_eq!(body[at..at + 4], [0, 0, 1, 0xBE], "paket di {at}");
+            let len = usize::from(u16::from_be_bytes([body[at + 4], body[at + 5]]));
+            assert!(body[at + 6..at + 6 + len].iter().all(|&x| x == 0xFF));
+            at += 6 + len;
+        }
+        assert_eq!(at, body.len());
+    }
+
+    #[test]
+    fn small_mpeg_is_padded_to_open_on_windows() {
+        let dir = TempDir::new("mpeg-kecil");
+        for (video, end) in [(800_000, true), (1_234_567, false), (40, true)] {
+            let original = mpeg(video, end);
+            let path = dir.0.join("Salib.MPG");
+            fs::write(&path, &original).unwrap();
+            let padded = padded_mpeg(&path).unwrap().expect("perlu padding");
+            assert_eq!(padded.len(), MPEG_MIN_BYTES);
+            let body = original.len() - if end { 4 } else { 0 };
+            assert_eq!(padded[..body], original[..body]);
+            only_padding_after(&padded, body, if end { &[0, 0, 1, 0xB9] } else { &[] });
+        }
+        // Sisa ruang yang hampir pas satu paket penuh tetap diisi tepat.
+        let original = mpeg(0, false);
+        let near = MPEG_MIN_BYTES - original.len() - 65_541 - 3;
+        let mut bytes = original.clone();
+        bytes.resize(original.len() + near, 0xFF);
+        let path = dir.0.join("pas.mpeg");
+        fs::write(&path, &bytes).unwrap();
+        let padded = padded_mpeg(&path).unwrap().unwrap();
+        assert_eq!(padded.len(), MPEG_MIN_BYTES);
+        only_padding_after(&padded, bytes.len(), &[]);
+    }
+
+    #[test]
+    fn other_videos_are_not_padded() {
+        let dir = TempDir::new("mpeg-lain");
+        let write = |name: &str, bytes: &[u8]| {
+            let path = dir.0.join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        // Sudah cukup besar.
+        let big = write("besar.mpg", &mpeg(MPEG_MIN_BYTES, true));
+        assert_eq!(padded_mpeg(&big).unwrap(), None);
+        // Bukan MPEG program stream, atau bukan berkas MPG.
+        let small = mpeg(10_000, true);
+        assert_eq!(padded_mpeg(&write("bukan.mpg", &small[4..])).unwrap(), None);
+        assert_eq!(padded_mpeg(&write("video.mp4", &small)).unwrap(), None);
+        assert_eq!(padded_mpeg(&write("lama.avi", &small)).unwrap(), None);
+        assert!(padded_mpeg(&dir.0.join("hilang.mpg")).is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! `alkitab.db`: terjemahan Alkitab yang sudah diimpor.
 
 use super::Verse;
+use super::books::BOOKS;
 use super::reference::{END, Reference, parse};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::{
@@ -311,6 +312,25 @@ impl Bible {
         Ok(max.unwrap_or(0).clamp(0, i64::from(u16::MAX)) as u16)
     }
 
+    /// Nomor kitab (1–66) yang punya ayat di terjemahan, urut dari Kejadian.
+    /// Setiap kitab dicari lewat kunci tabel, jadi ayatnya tidak dibaca.
+    pub fn books(&self, translation: i64) -> Result<Vec<u8>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT EXISTS (SELECT 1 FROM verses WHERE translation = ?1 AND book = ?2)")
+            .map_err(self.err())?;
+        let mut found = Vec::new();
+        for book in BOOKS {
+            let exists: bool = stmt
+                .query_row(params![translation, book.number], |row| row.get(0))
+                .map_err(self.err())?;
+            if exists {
+                found.push(book.number);
+            }
+        }
+        Ok(found)
+    }
+
     /// Nomor ayat terakhir sebuah pasal.
     pub fn last_verse(
         &self,
@@ -580,6 +600,20 @@ mod tests {
         assert!(book_only.verses.is_empty());
         assert_eq!(book_only.chapter, 1);
         assert!(book_only.chapter_verses.is_empty());
+    }
+
+    #[test]
+    fn books_lists_only_books_with_verses() {
+        let dir = TempDir::new("books");
+        let mut bible = Bible::open(&dir.0).unwrap();
+        let first = bible.add("TB", "", "x", &sample()).unwrap();
+        // Sepuluh ayat pertama, semuanya dari Yohanes 3.
+        let second = bible.add("TL", "", "y", &sample()[..10]).unwrap();
+        assert_eq!(bible.books(first.id).unwrap(), [43, 65]);
+        assert_eq!(bible.books(second.id).unwrap(), [43]);
+        assert!(bible.books(second.id + 1).unwrap().is_empty());
+        bible.remove(first.id).unwrap();
+        assert!(bible.books(first.id).unwrap().is_empty());
     }
 
     #[test]

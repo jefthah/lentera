@@ -1056,3 +1056,37 @@ Belum diuji:
 - Pembaruan otomatis 0.10.0 → 0.10.1 lewat GitHub Releases, setelah rilis diterbitkan.
 - Impor ulang latar EasyWorship lewat menu di profil sungguhan, lalu unggahan MPG berpadding ke akun dan pemutarannya di komputer lain.
 - PC gereja dan proyektor sungguhan.
+
+## Daftar kitab di tab Alkitab — 7 Desember 2026
+
+Belum dirilis. Dari laporan pengguna 0.10.0: setelah Alkitab TB diimpor, tab **Alkitab** hanya menulis "Belum ada ayat dipilih", sehingga impor tampak gagal. Selama kotak referensi kosong, kolom tengah kini menampilkan daftar kitab terjemahan terpilih. Diuji di komputer pengembangan yang sama (Windows 11, dua monitor, skala tampilan 100%) dengan build profil `ci` di folder data sementara.
+
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test -p lentera-core --locked`: 131 lulus, termasuk 2 tes baru:
+  - Perjanjian Lama berisi 39 kitab dan berakhir di Maleakhi;
+  - `Bible::books` hanya menyebut kitab yang punya ayat di terjemahan itu, dan kosong setelah terjemahannya dihapus.
+- Uji alur UI build `ci` di folder kosong: 46/46 tanpa video (sebelumnya 41). Terjemahan uji kini berisi satu ayat untuk setiap kitab selain 36 ayat Yohanes 3 (102 ayat). Lima pemeriksaan baru:
+  - setelah impor, tanpa referensi: tidak ada ayat, dan daftar berisi 39 + 27 kitab;
+  - klik Yohanes lewat callback tampilan: kotak berisi `Yoh` dan spasi, judul "Yohanes", daftar "Yohanes 1", belum ada slide;
+  - klik ayat tepat setelah klik kitab diabaikan (klik kedua dari klik ganda);
+  - kotak referensi mengambil fokusnya;
+  - kotak dikosongkan: daftar kitab tampil lagi.
+- Uji alur yang sama lulus 46/46 di tiga ukuran jendela, dengan tangkapan layar:
+  - **1360×840 (bawaan):** 5 kolom. Ke-66 kitab muat tanpa menggulir, dan "Kisah Para Rasul" tidak terpotong. Kolom **Hasil slide** disembunyikan selama daftar kitab tampil;
+  - **1024×640:** 3 kolom, dan daftar bisa digulir;
+  - **1920×1009 (jendela dimaksimalkan):** 6 kolom, semua kitab terlihat;
+  - setelah kitab diklik: kotak berisi `Yoh` dan spasi dengan kursor di ujungnya tanpa teks terpilih, tombol **×** tampil, dan **Hasil slide** tampil lagi.
+- Klik sungguhan dengan salinan `alkitab.db` pengguna (TB, 31.172 ayat) di folder data sementara. Elemen dicari lewat UI Automation, dan klik dikirim sebagai pesan mouse ke jendela uji:
+  - 66 kitab terdaftar, dari Kejadian sampai Wahyu;
+  - klik ganda pada Kejadian: kotak berisi `Kej` dan spasi, Kejadian 1 tampil dengan tombol **Pasal 2**, dan ayat 1 yang berada di bawah kursor tidak terpilih;
+  - dengan jeda klik ganda dimatikan sementara, klik ganda yang sama memilih `Kej 1:1`, jadi jeda itulah yang mencegahnya;
+  - setelah jeda lewat, klik di titik yang sama memilih `Kej 1:1`;
+  - tombol **×** mengosongkan kotak dan menampilkan 66 kitab lagi;
+  - Yohanes membuka pasal 1 dengan tombol **Pasal 2**. Yudas, yang hanya satu pasal, tampil tanpa tombol pasal.
+- Folder data uji dan salinan `alkitab.db` dihapus setelah dipakai. Tangkapan layar tidak disimpan di repo.
+
+Belum diuji:
+
+- Mengetik pasal dan ayat dengan papan ketik asli setelah kitab diklik. Letak kursor di ujung teks hanya dilihat di tangkapan layar.
+- Terjemahan yang tidak lengkap, misalnya hanya Perjanjian Baru, di aplikasi. Tes inti memeriksa daftar kitabnya.
+- Skala tampilan selain 100%, layar sentuh, dan macOS (menunggu CI).

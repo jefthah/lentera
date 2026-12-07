@@ -124,12 +124,14 @@ Lentera tidak membawa teks Alkitab. Impor sekali terjemahan yang Anda berhak pak
 
 **Menayangkan ayat.**
 
-1. Klik tab **Alkitab**. Kolom tengah menampilkan Alkitab, dan kotak referensi di atasnya langsung siap diketik. Pilih terjemahan di kolom kiri bila ada lebih dari satu.
-2. Ketik referensi, misalnya `Yoh 3:16-18`. Di bawah kotak tampil judul referensi, terjemahan, jumlah ayat dan slide, dan apakah ayat itu belum ada di pustaka, sudah ada di pustaka, atau sudah ada di susunan. Slide-nya tampil di **Hasil slide** untuk dipratinjau.
+1. Klik tab **Alkitab**. Kolom tengah menampilkan Alkitab, dan kotak referensi di atasnya langsung siap diketik. Pilih terjemahan di kolom kiri bila ada lebih dari satu. Selama kotak referensi kosong, di bawahnya tampil daftar kitab terjemahan itu.
+2. Ketik referensi, misalnya `Yoh 3:16-18`, atau klik kitabnya di daftar kitab lalu lanjutkan dengan pasal dan ayatnya (lihat **Daftar kitab** di bawah). Di bawah kotak tampil judul referensi, terjemahan, jumlah ayat dan slide, dan apakah ayat itu belum ada di pustaka, sudah ada di pustaka, atau sudah ada di susunan. Slide-nya tampil di **Hasil slide** untuk dipratinjau.
 3. Tekan **Enter** untuk menayangkan slide pertama, lalu lanjutkan dengan **Berikutnya** seperti materi lain. Di **Hasil slide**, klik slide untuk pratinjau atau klik dua kali untuk langsung tayang.
 4. Di kiri **Hasil slide** tampil seluruh ayat dalam pasal itu. Klik ayat untuk memilihnya, **Shift+klik** ayat lain untuk memilih rentang, atau klik dua kali untuk langsung menayangkan. Ayat yang dipilih tersorot dan referensinya ditulis di kotak. Tombol **Pasal** di atas daftar membuka ayat 1 pasal sebelumnya atau berikutnya.
 
 Referensi juga bisa diketik di kotak cari bilah atas (**Ctrl+K**). Tekan **Enter**, atau klik **Buka …** di atas daftar pustaka, untuk membukanya di Alkitab.
+
+**Daftar kitab.** Selama kotak referensi kosong, kolom tengah menampilkan kitab yang ada di terjemahan terpilih, dipisah **Perjanjian Lama** dan **Perjanjian Baru**. Klik kitab untuk membuka pasal 1-nya. Kotak referensi terisi singkatan kitab itu, misalnya `Yoh`, dengan kursor di ujungnya, jadi pasal dan ayat tinggal diketik (misalnya `3:16`), atau ayatnya diklik di daftar. Tombol **×** di kotak referensi mengosongkan kotak, dan daftar kitab tampil lagi.
 
 **Terakhir dibuka** di kolom kiri berisi sampai 8 referensi yang terakhir ditayangkan atau ditambahkan ke susunan. Klik untuk membukanya lagi. Daftar ini sama untuk semua profil di komputer ini.
 

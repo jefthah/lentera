@@ -1,5 +1,13 @@
 # Riwayat rilis
 
+## Belum dirilis
+
+**Daftar kitab di tab Alkitab.** Selama kotak referensi masih kosong, tab **Alkitab** kini menampilkan daftar kitab terjemahan yang dipilih, dipisah **Perjanjian Lama** dan **Perjanjian Baru**. Sebelumnya bagian itu kosong sampai referensi diketik, sehingga Alkitab yang baru diimpor tampak seperti tidak berisi ayat.
+
+- **Klik kitab** untuk membuka pasal 1-nya. Kotak referensi terisi singkatan kitab itu, misalnya `Yoh`, dengan kursor di ujungnya, jadi pasal dan ayat tinggal diketik, misalnya `3:16`. Ayatnya juga bisa langsung diklik di daftar.
+- Hanya kitab yang ada di terjemahan itu yang tampil. Terjemahan yang hanya berisi Perjanjian Baru menampilkan Perjanjian Baru saja.
+- Tombol **×** di kotak referensi mengosongkan kotak, dan daftar kitab tampil lagi.
+
 ## 0.10.1 — 30 November 2026 — beta
 
 **Video MPG kecil dari EasyWorship kini bisa dipakai.** Windows menolak video MPG tanpa suara yang lebih kecil dari 3 MB, walaupun videonya utuh. Banyak latar EasyWorship lama seperti itu. Lentera kini menyimpan video seperti ini dengan tambahan *padding* MPEG di ujungnya sampai 3 MB, sehingga Windows mau membukanya. Gambar videonya tidak berubah, dan berkas aslinya tidak disentuh.

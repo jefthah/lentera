@@ -54,6 +54,14 @@ export struct HistoryRow {
     detail: string,
 }
 
+// Satu kitab di daftar kitab tab Alkitab.
+export struct BookRow {
+    // Misalnya "Kisah Para Rasul".
+    name: string,
+    // 1–66.
+    number: int,
+}
+
 export struct ProfileCard {
     id: string,
     name: string,
@@ -1285,6 +1293,12 @@ component RefBox inherits Rectangle {
         input.focus();
         input.select-all();
     }
+    // Fokus dengan kursor di akhir teks, supaya ketikan berikutnya menyambung.
+    public function focus-end() {
+        input.focus();
+        input.select-all();
+        input.clear-selection();
+    }
     height: 54px;
     border-radius: 12px;
     background: Theme.raised;
@@ -1330,6 +1344,22 @@ component RefBox inherits Rectangle {
                 }
                 accepted => {
                     root.accepted();
+                }
+            }
+        }
+        // Mengosongkan kotak; daftar kitab tampil lagi.
+        if root.text != "": VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            IconBtn {
+                icon: Icons.close;
+                label: "Kosongkan referensi";
+                size: 30px;
+                bordered: false;
+                clicked => {
+                    root.text = "";
+                    root.edited();
+                    input.focus();
                 }
             }
         }
@@ -1424,6 +1454,38 @@ component HistoryRowView inherits Rectangle {
             vertical-alignment: center;
             horizontal-stretch: 0;
         }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Satu kitab di daftar kitab. Klik membuka pasal pertamanya.
+component BookCell inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 30px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.active : touch.has-hover ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.active-border : Theme.border;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Text {
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -2427,6 +2489,10 @@ export component MainWindow inherits Window {
     in property <string> bible-import-error;
     // "Terakhir dibuka" di tab Alkitab.
     in property <[HistoryRow]> bible-history;
+    // Kitab yang ada di terjemahan terpilih, Perjanjian Lama dan Perjanjian
+    // Baru. Tampil sebagai daftar kitab selama belum ada referensi.
+    in property <[BookRow]> bible-books-old;
+    in property <[BookRow]> bible-books-new;
     // Kolom tengah menampilkan Alkitab, bukan slide materi terpilih.
     in property <bool> bible-view;
     // Ada ayat yang tampil di tengah, juga saat referensi yang sedang
@@ -2437,6 +2503,9 @@ export component MainWindow inherits Window {
     in property <int> bible-next-chapter;
     // Kotak referensi di tengah meminta fokus begitu tampil.
     in-out property <bool> bible-focus;
+    // Kotak referensi meminta fokus dengan kursor di akhir, setelah kitab
+    // diklik di daftar kitab.
+    in-out property <bool> bible-focus-end;
     // Tulisan baku referensi bila isi kotak cari berupa referensi Alkitab.
     in property <string> query-reference;
 
@@ -2552,6 +2621,8 @@ export component MainWindow inherits Window {
     callback bible-remove-translation();
     callback bible-history-clicked(int);
     callback bible-chapter(int);
+    // Nomor kitab (1–66) yang diklik di daftar kitab.
+    callback bible-book-clicked(int);
 
     // Jendela sempit (di bawah 1200 px, misalnya laptop 1024×640): tombol
     // profil dan impor diringkas, kolom kiri dan kanan lebih sempit, susunan
@@ -2559,6 +2630,10 @@ export component MainWindow inherits Window {
     // proyektor. Diisi lewat `changed`, bukan binding, karena lebar jendela
     // ikut ditentukan isi tata letak.
     property <bool> compact-bar;
+    // Tab Alkitab: daftar kitab mengisi tempat daftar ayat selama belum ada
+    // referensi yang dikenal.
+    property <bool> bible-books-shown: root.bible-label == "" && root.bible-verses.length == 0
+        && root.bible-books-old.length + root.bible-books-new.length > 0;
     // Lebar kolom kanan di jendela lebar: 28% lebar jendela, 340–400 px.
     property <length> side-width: 380px;
     changed width => {
@@ -3849,16 +3924,29 @@ export component MainWindow inherits Window {
                         text <=> root.bible-ref;
                         compact: root.compact-bar;
                         property <bool> want-focus: root.bible-focus;
+                        // Setelah kitab diklik: kursor di akhir, siap diketik
+                        // pasal dan ayatnya.
+                        property <bool> want-end: root.bible-focus-end;
                         init => {
                             if root.bible-focus {
                                 root.bible-focus = false;
                                 self.focus-input();
+                            }
+                            if root.bible-focus-end {
+                                root.bible-focus-end = false;
+                                self.focus-end();
                             }
                         }
                         changed want-focus => {
                             if self.want-focus {
                                 root.bible-focus = false;
                                 self.focus-input();
+                            }
+                        }
+                        changed want-end => {
+                            if self.want-end {
+                                root.bible-focus-end = false;
+                                self.focus-end();
                             }
                         }
                         edited => {
@@ -3894,7 +3982,9 @@ export component MainWindow inherits Window {
                                 overflow: elide;
                             }
                             Text {
-                                text: root.bible-label != "" ? root.bible-detail : "Ketik referensi di kotak atas, atau pilih dari Terakhir dibuka.";
+                                text: root.bible-label != "" ? root.bible-detail
+                                    : root.bible-books-shown ? "Ketik referensi di kotak atas, atau klik kitab di bawah."
+                                    : "Ketik referensi di kotak atas, atau pilih dari Terakhir dibuka.";
                                 color: Theme.text-3;
                                 font-size: 13px;
                                 overflow: elide;
@@ -3989,7 +4079,7 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
-                                if root.bible-verses.length == 0: VerticalLayout {
+                                if root.bible-verses.length == 0 && !root.bible-books-shown: VerticalLayout {
                                     vertical-stretch: 1;
                                     alignment: center;
                                     padding: 16px;
@@ -3999,6 +4089,67 @@ export component MainWindow inherits Window {
                                         font-size: 13px;
                                         horizontal-alignment: center;
                                         wrap: word-wrap;
+                                    }
+                                }
+                                // Daftar kitab: Perjanjian Lama, lalu Perjanjian Baru.
+                                if root.bible-books-shown: book-list := ScrollView {
+                                    vertical-stretch: 1;
+                                    property <length> gap: 4px;
+                                    property <length> cell-h: 30px;
+                                    property <length> head-h: 26px;
+                                    // Sisi kanan menyisakan tempat batang gulir.
+                                    property <length> left: 8px;
+                                    property <length> inner: Math.max(60px, self.visible-width - self.left - 14px);
+                                    // Kolom sebanyak yang muat, paling banyak enam. Sel
+                                    // selebar ini masih memuat "Kisah Para Rasul".
+                                    property <int> cols: Math.max(1, Math.min(6, Math.floor((self.inner + self.gap) / 118px)));
+                                    property <length> cell-w: (self.inner - (self.cols - 1) * self.gap) / self.cols;
+                                    // Tinggi bagian Perjanjian Lama; Perjanjian Baru mulai di bawahnya.
+                                    property <length> old-h: root.bible-books-old.length == 0 ? 0px
+                                        : self.head-h + Math.ceil(root.bible-books-old.length / self.cols) * (self.cell-h + self.gap);
+                                    property <length> new-h: root.bible-books-new.length == 0 ? 0px
+                                        : self.head-h + Math.ceil(root.bible-books-new.length / self.cols) * (self.cell-h + self.gap);
+                                    content-width: self.visible-width;
+                                    content-height: Math.max(0px, self.old-h + self.new-h - self.gap);
+                                    if root.bible-books-old.length > 0: Text {
+                                        x: book-list.left + 2px;
+                                        y: 0px;
+                                        height: book-list.head-h;
+                                        text: "Perjanjian Lama";
+                                        color: Theme.text-2;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    for entry[i] in root.bible-books-old: BookCell {
+                                        x: book-list.left + Math.mod(i, book-list.cols) * (book-list.cell-w + book-list.gap);
+                                        y: book-list.head-h + Math.floor(i / book-list.cols) * (book-list.cell-h + book-list.gap);
+                                        width: book-list.cell-w;
+                                        height: book-list.cell-h;
+                                        text: entry.name;
+                                        clicked => {
+                                            root.bible-book-clicked(entry.number);
+                                        }
+                                    }
+                                    if root.bible-books-new.length > 0: Text {
+                                        x: book-list.left + 2px;
+                                        y: book-list.old-h;
+                                        height: book-list.head-h;
+                                        text: "Perjanjian Baru";
+                                        color: Theme.text-2;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    for entry[i] in root.bible-books-new: BookCell {
+                                        x: book-list.left + Math.mod(i, book-list.cols) * (book-list.cell-w + book-list.gap);
+                                        y: book-list.old-h + book-list.head-h + Math.floor(i / book-list.cols) * (book-list.cell-h + book-list.gap);
+                                        width: book-list.cell-w;
+                                        height: book-list.cell-h;
+                                        text: entry.name;
+                                        clicked => {
+                                            root.bible-book-clicked(entry.number);
+                                        }
                                     }
                                 }
                                 if root.bible-verses.length > 0: verse-list := ScrollView {
@@ -4037,8 +4188,9 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        // Hasil slide ayat yang dipilih.
-                        VerticalLayout {
+                        // Hasil slide ayat yang dipilih. Selama daftar kitab tampil
+                        // belum ada slide, jadi lebarnya dipakai daftar kitab.
+                        if !root.bible-books-shown: VerticalLayout {
                             width: root.compact-bar ? 168px : 232px;
                             spacing: 10px;
                             SectionTitle {

@@ -1,12 +1,14 @@
 # Riwayat rilis
 
-## Belum dirilis
+## 0.11.0 — 8 Desember 2026 — beta
 
 **Daftar kitab di tab Alkitab.** Selama kotak referensi masih kosong, tab **Alkitab** kini menampilkan daftar kitab terjemahan yang dipilih, dipisah **Perjanjian Lama** dan **Perjanjian Baru**. Sebelumnya bagian itu kosong sampai referensi diketik, sehingga Alkitab yang baru diimpor tampak seperti tidak berisi ayat.
 
 - **Klik kitab** untuk membuka pasal 1-nya. Kotak referensi terisi singkatan kitab itu, misalnya `Yoh`, dengan kursor di ujungnya, jadi pasal dan ayat tinggal diketik, misalnya `3:16`. Ayatnya juga bisa langsung diklik di daftar.
 - Hanya kitab yang ada di terjemahan itu yang tampil. Terjemahan yang hanya berisi Perjanjian Baru menampilkan Perjanjian Baru saja.
 - Tombol **×** di kotak referensi mengosongkan kotak, dan daftar kitab tampil lagi.
+
+**Memperbarui:** pengguna 0.1.1 sampai 0.10.1 menerima versi ini lewat pembaruan otomatis; pengguna 0.1.0 memasang installer sekali. Akun yang sudah masuk tetap masuk. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk saat pertama kali dibuka, seperti di 0.7.0. Versi ini tidak mengubah format profil maupun server Lentera, jadi profil tetap bisa dibuka lagi oleh 0.5.0 sampai 0.10.1. Alkitab yang sudah diimpor langsung punya daftar kitab, tanpa impor ulang. Program tetap sekitar 14,8 MB, tanpa komponen pihak ketiga baru.
 
 ## 0.10.1 — 30 November 2026 — beta
 

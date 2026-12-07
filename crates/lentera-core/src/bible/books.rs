@@ -20,6 +20,16 @@ pub struct Book {
     pub aliases: &'static [&'static str],
 }
 
+/// Nomor kitab terakhir Perjanjian Lama (Maleakhi).
+const LAST_OLD_TESTAMENT: u8 = 39;
+
+impl Book {
+    /// Kitab Perjanjian Lama (Kejadian sampai Maleakhi), bukan Perjanjian Baru.
+    pub fn old_testament(&self) -> bool {
+        self.number <= LAST_OLD_TESTAMENT
+    }
+}
+
 macro_rules! books {
     ($($number:literal $name:literal $short:literal $english:literal [$($alias:literal),*];)*) => {
         /// Ke-66 kitab, urut dari Kejadian sampai Wahyu.
@@ -192,6 +202,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn old_testament_ends_with_malachi() {
+        assert_eq!(BOOKS.iter().filter(|b| b.old_testament()).count(), 39);
+        let malachi = book(39).unwrap();
+        assert_eq!(malachi.name, "Maleakhi");
+        assert!(malachi.old_testament());
+        let matthew = book(40).unwrap();
+        assert_eq!(matthew.name, "Matius");
+        assert!(!matthew.old_testament());
     }
 
     #[test]

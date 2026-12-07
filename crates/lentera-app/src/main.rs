@@ -341,7 +341,15 @@ struct BibleState {
     /// Ayat yang tampil di tengah: judul materi, isi, dan keterangan
     /// (terjemahan, jumlah ayat dan slide) tanpa letaknya di pustaka.
     shown: Option<(String, String, String)>,
+    /// Saat kitab diklik di daftar kitab, selama belum ada pencarian lain
+    /// sesudahnya (lihat `BOOK_DOUBLE_CLICK`).
+    book_clicked: Option<Instant>,
 }
+
+/// Daftar ayat tampil di tempat daftar kitab begitu kitab diklik, jadi klik
+/// kedua dari klik ganda pada kitab jatuh di sebuah ayat. Selama waktu ini
+/// klik ayat diabaikan, supaya ayat itu tidak ikut terpilih.
+const BOOK_DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Gambar latar yang sedang ditambahkan di thread lain.
 struct Adding {
@@ -603,8 +611,9 @@ impl App {
         connect!(app.ui.on_bible_verse_clicked, |a, index, shift| a
             .bible_verse_clicked(index, shift));
         connect!(app.ui.on_bible_verse_activated, |a, index| {
-            a.bible_verse_clicked(index, false);
-            a.go_live()
+            if a.bible_verse_clicked(index, false) {
+                a.go_live()
+            }
         });
         connect!(app.ui.on_bible_add_to_service, |a| a.bible_add_to_service());
         connect!(app.ui.on_bible_packing_changed, |a| a.bible_lookup(false));
@@ -617,6 +626,8 @@ impl App {
             .bible_history_clicked(index));
         connect!(app.ui.on_bible_chapter, |a, chapter| a
             .bible_chapter(chapter));
+        connect!(app.ui.on_bible_book_clicked, |a, number| a
+            .bible_book_clicked(number));
 
         connect!(app.output.on_go_live, |a| a.go_live());
         connect!(app.output.on_navigate, |a, forward| a.navigate(forward));
@@ -1709,6 +1720,40 @@ impl App {
         self.ui
             .set_bible_translations(ModelRc::new(VecModel::from(labels)));
         self.ui.set_bible_translation(index as i32);
+        self.refresh_books();
+    }
+
+    /// Daftar kitab di tab Alkitab: kitab yang ada di terjemahan terpilih,
+    /// dipisah Perjanjian Lama dan Perjanjian Baru.
+    fn refresh_books(&self) {
+        let found = self.current_translation().and_then(|translation| {
+            let bible = self.bible.borrow();
+            bible.db.as_ref().map(|db| db.books(translation.id))
+        });
+        let numbers = match found {
+            Some(Ok(numbers)) => numbers,
+            Some(Err(e)) => {
+                self.status(&e, false);
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        let (old, new): (Vec<&bible::Book>, Vec<&bible::Book>) = numbers
+            .into_iter()
+            .filter_map(bible::book)
+            .partition(|book| book.old_testament());
+        let rows = |books: Vec<&bible::Book>| {
+            let rows: Vec<BookRow> = books
+                .into_iter()
+                .map(|book| BookRow {
+                    name: book.name.into(),
+                    number: i32::from(book.number),
+                })
+                .collect();
+            ModelRc::new(VecModel::from(rows))
+        };
+        self.ui.set_bible_books_old(rows(old));
+        self.ui.set_bible_books_new(rows(new));
     }
 
     fn current_translation(&self) -> Option<Translation> {
@@ -1822,12 +1867,25 @@ impl App {
         self.bible_lookup(true);
     }
 
+    /// Klik kitab di daftar kitab: pasal pertamanya tampil, dan kotak
+    /// referensi berisi singkatan kitab, siap diketik pasal dan ayatnya.
+    fn bible_book_clicked(&self, number: i32) {
+        let Some(book) = u8::try_from(number).ok().and_then(bible::book) else {
+            return;
+        };
+        self.ui.set_bible_ref(format!("{} ", book.short).into());
+        self.bible_lookup(true);
+        self.bible.borrow_mut().book_clicked = Some(Instant::now());
+        self.ui.set_bible_focus_end(true);
+    }
+
     fn bible_translation_changed(&self) {
         if let Some(translation) = self.current_translation()
             && let Some(db) = self.bible.borrow().db.as_ref()
         {
             let _ = db.set_last_translation(translation.id);
         }
+        self.refresh_books();
         // Ayatnya tampil di tengah dengan terjemahan yang baru, juga bila
         // tengah sedang menampilkan materi lain.
         if self.show_bible() {
@@ -1858,6 +1916,9 @@ impl App {
     /// `typed`: referensi diketik (bukan dari klik daftar ayat), jadi daftar
     /// digulir ke ayat pertama dan titik awal Shift+klik dipindah ke sana.
     fn bible_lookup(&self, typed: bool) {
+        // Pencarian apa pun mengakhiri jeda klik ganda setelah klik kitab;
+        // `bible_book_clicked` memasangnya lagi sesudah pencariannya sendiri.
+        self.bible.borrow_mut().book_clicked = None;
         let input = self.ui.get_bible_ref();
         let Some(translation) = self.current_translation() else {
             self.clear_bible_result();
@@ -2043,18 +2104,24 @@ impl App {
     }
 
     /// Klik ayat di daftar: pilih ayat itu. Shift+klik: rentang dari ayat
-    /// yang terakhir diklik.
-    fn bible_verse_clicked(&self, index: i32, shift: bool) {
+    /// yang terakhir diklik. `false` bila tidak ada ayat yang dipilih.
+    fn bible_verse_clicked(&self, index: i32, shift: bool) -> bool {
         let Ok(index) = usize::try_from(index) else {
-            return;
+            return false;
         };
         let (text, anchor) = {
             let bible = self.bible.borrow();
+            if bible
+                .book_clicked
+                .is_some_and(|at| at.elapsed() < BOOK_DOUBLE_CLICK)
+            {
+                return false;
+            }
             let Some(found) = bible.lookup.as_ref() else {
-                return;
+                return false;
             };
             let Some(verse) = found.chapter_verses.get(index) else {
-                return;
+                return false;
             };
             let from = bible
                 .anchor
@@ -2082,6 +2149,7 @@ impl App {
         self.bible.borrow_mut().anchor = anchor;
         self.ui.set_bible_ref(text.into());
         self.bible_lookup(false);
+        true
     }
 
     fn bible_add_to_service(&self) {
@@ -2192,7 +2260,7 @@ impl App {
                 self.bible_lookup(true);
                 self.status(
                     &format!(
-                        "{} tersimpan: {} ayat. Ketik referensi untuk menampilkan ayat.",
+                        "{} tersimpan: {} ayat. Ketik referensi atau klik kitab untuk menampilkan ayat.",
                         added.code,
                         count(added.verses)
                     ),
@@ -3559,6 +3627,14 @@ impl App {
         }
     }
 
+    /// Tab Alkitab tanpa referensi: tidak ada ayat, daftar kitab lengkap.
+    fn books_listed(&self) -> bool {
+        self.ui.get_bible_label().is_empty()
+            && self.verse_rows.row_count() == 0
+            && self.ui.get_bible_books_old().row_count() == 39
+            && self.ui.get_bible_books_new().row_count() == 27
+    }
+
     fn live_at(&self, item: u64, page: usize) -> bool {
         self.state
             .borrow()
@@ -3677,6 +3753,10 @@ impl App {
                 self.snapshot("ui-smoke-alkitab-kosong.png", self.ui.window());
                 let path = self.data_dir.join("alkitab-uji.tsv");
                 let mut tsv = String::from("kitab\tpasal\tayat\tteks\n");
+                // Satu ayat per kitab, supaya daftar kitab lengkap.
+                for book in 1..=66 {
+                    tsv.push_str(&format!("{book}\t1\t1\tTeks uji kitab {book} pasal 1.\n"));
+                }
                 for verse in 1..=36 {
                     tsv.push_str(&format!(
                         "43\t3\t{verse}\tTeks uji Yohanes 3:{verse}. {}\n",
@@ -3705,8 +3785,41 @@ impl App {
                         && self.bible.borrow().translations.len() == 1
                         && self.ui.get_left_tab() == 1,
                 );
+                // Belum ada referensi: daftar kitab mengisi tempat daftar ayat.
+                self.check("bible_books_listed", self.books_listed());
+                self.snapshot("ui-smoke-alkitab-kitab.png", self.ui.window());
+                // Klik Yohanes, lewat callback tampilan: pasal pertamanya
+                // tampil, referensi siap dilanjutkan.
+                self.ui.invoke_bible_book_clicked(43);
+                self.check(
+                    "bible_book_clicked",
+                    self.ui.get_bible_ref() == "Yoh "
+                        && self.ui.get_bible_label() == "Yohanes"
+                        && self.ui.get_bible_chapter_title() == "Yohanes 1"
+                        && self.ui.get_bible_next_chapter() == 2
+                        && self.verse_rows.row_count() == 1
+                        && !self.ui.get_bible_has_passage(),
+                );
+                // Klik kedua dari klik ganda jatuh di ayat yang baru tampil:
+                // ayat itu tidak terpilih.
+                let picked = self.bible_verse_clicked(0, false);
+                self.check(
+                    "bible_book_double_click",
+                    !picked && self.ui.get_bible_ref() == "Yoh ",
+                );
             }
             11 => {
+                // Kotak referensi mengambil fokusnya di luar detak uji.
+                let focused = !self.ui.get_bible_focus_end();
+                if !focused && self.retry() {
+                    return;
+                }
+                self.check("bible_book_focus", focused);
+                self.snapshot("ui-smoke-alkitab-pasal.png", self.ui.window());
+                // Kotak dikosongkan: daftar kitab tampil lagi.
+                self.ui.set_bible_ref(SharedString::new());
+                self.bible_lookup(true);
+                self.check("bible_books_again", self.books_listed());
                 // Referensi diketik di kotak cari, lalu Enter.
                 self.ui.set_query("yoh 3:16-18".into());
                 self.search_changed();

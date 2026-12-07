@@ -1090,3 +1090,23 @@ Belum diuji:
 - Mengetik pasal dan ayat dengan papan ketik asli setelah kitab diklik. Letak kursor di ujung teks hanya dilihat di tangkapan layar.
 - Terjemahan yang tidak lengkap, misalnya hanya Perjanjian Baru, di aplikasi. Tes inti memeriksa daftar kitabnya.
 - Skala tampilan selain 100%, layar sentuh, dan macOS (menunggu CI).
+
+## Rilis 0.11.0 — 7 Desember 2026
+
+Berisi daftar kitab di tab Alkitab (bagian di atas). Diuji di komputer pengembangan yang sama, di branch rilis yang dibuat dari `main` `89f0631` (PR #39). Tanggal 8 Desember di `CHANGELOG.md` adalah tanggal rilis yang direncanakan.
+
+- Versi workspace 0.11.0 (`Cargo.lock`: 3 crate Lentera) dan `app.manifest` 0.11.0.0.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 131 tes `lentera-core` dan tes `lentera-app` lulus. Tiga tes di `tests/server.rs` langsung selesai karena `LENTERA_TEST_SERVER` tidak diisi.
+- `THIRD-PARTY-NOTICES.txt` disusun ulang: 305 crate, tidak berubah dari 0.10.1.
+- Build rilis `lentera.exe` tanpa `LENTERA_SERVER`: 14.832.128 byte (0.10.1: 14.757.376). FileVersion / ProductVersion 0.11.0, FileDescription "Lentera".
+- Uji alur UI build rilis itu di folder kosong: 46/46 tanpa video (0.10.1: 41), versi 0.11.0. Kelima pemeriksaan daftar kitab lulus.
+- Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (10 baris, bagian `## 0.11.0`).
+- CI `main` `89f0631` (PR #39) lulus: Inti dan Aplikasi Slint di Windows dan macOS, serta Aplikasi Win32. Job Aplikasi Slint memuat uji alur UI, jadi daftar kitab ikut teruji di runner Windows dan macOS.
+- Sejak `v0.10.1` hanya `books.rs`, `store.rs`, `main.rs`, `app.slint`, dan dokumen yang berubah. Server, sinkron, format profil, dan format `alkitab.db` tidak berubah, jadi server tidak perlu diperbarui dan Alkitab tidak perlu diimpor ulang.
+
+Belum diuji:
+
+- Pembaruan otomatis 0.10.0 → 0.11.0 lewat GitHub Releases, setelah rilis diterbitkan. Saat bagian ini ditulis 0.10.1 masih draf, jadi rilis terbit terakhir adalah 0.10.0.
+- Hal yang belum diuji di bagian **Daftar kitab di tab Alkitab**: papan ketik asli setelah kitab diklik, terjemahan yang tidak lengkap di aplikasi, skala tampilan selain 100%, layar sentuh, dan Mac sungguhan.
+- PC gereja dan proyektor sungguhan.

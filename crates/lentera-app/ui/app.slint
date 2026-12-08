@@ -74,7 +74,8 @@ export struct ProfileCard {
 
 // Satu gambar atau video di daftar latar. Untuk video, `picture` adalah
 // gambar kecil dari gambar diamnya. `pending`: latar dari akun yang masih
-// diunduh (gambarnya kosong, atau versi lama).
+// diunduh (gambarnya kosong, atau versi lama). `preparing`: video yang gambar
+// diamnya masih dibuat, misalnya yang baru selesai diunduh dari akun.
 export struct BackgroundTile {
     name: string,
     label: string,
@@ -82,6 +83,7 @@ export struct BackgroundTile {
     on: bool,
     video: bool,
     pending: bool,
+    preparing: bool,
 }
 
 export global Theme {
@@ -1639,7 +1641,7 @@ component BackgroundThumb inherits Rectangle {
         border-width: root.tile.on ? 2px : 1px;
         border-color: root.tile.on ? Theme.accent : touch.has-hover ? #4A5263 : #2A303C;
         accessible-role: button;
-        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label + (root.tile.pending ? ", sedang diunduh" : "");
+        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label + (root.tile.pending ? ", sedang diunduh" : root.tile.preparing ? ", sedang disiapkan" : "");
         accessible-checked: root.tile.on;
         accessible-action-default => {
             root.clicked();
@@ -1658,11 +1660,12 @@ component BackgroundThumb inherits Rectangle {
                 source: root.tile.picture;
                 image-fit: cover;
             }
-            // Latar dari akun yang belum selesai diunduh.
-            if root.tile.pending: Rectangle {
+            // Latar dari akun yang belum selesai diunduh, atau video yang
+            // gambar diamnya masih dibuat.
+            if root.tile.pending || root.tile.preparing: Rectangle {
                 background: #000000A0;
                 Text {
-                    text: "Mengunduh…";
+                    text: root.tile.pending ? "Mengunduh…" : "Menyiapkan…";
                     color: #FFFFFF;
                     font-size: 12px;
                     font-weight: 600;

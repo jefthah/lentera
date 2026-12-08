@@ -111,7 +111,7 @@ mod imp {
 
     use lentera_core::background::Picture;
     use slint::{Rgba8Pixel, SharedPixelBuffer};
-    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Foundation::{HMODULE, RPC_E_CHANGED_MODE};
     use windows::Win32::Graphics::Direct3D::{
         D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_9_3, D3D_FEATURE_LEVEL_10_0,
         D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
@@ -129,21 +129,53 @@ mod imp {
     /// Satuan waktu Media Foundation: 100 ns.
     const SECOND: i64 = 10_000_000;
 
+    /// COM untuk thread ini.
+    ///
+    /// Thread pemutar dan thread pembuat gambar diam dibuat Lentera sendiri
+    /// dan memakai COM banyak-thread, seperti anjuran Media Foundation. Thread
+    /// tampilan lain: begitu jendela pertama dibuat, winit memasang COM
+    /// satu-thread di sana (`OleInitialize`, untuk seret-lepas), dan mode itu
+    /// tidak bisa diganti (`RPC_E_CHANGED_MODE`). COM yang sudah terpasang
+    /// tetap bisa dipakai Media Foundation, jadi dipakai apa adanya dan tidak
+    /// dilepas di sini.
+    struct Com {
+        /// COM dipasang di sini, jadi dilepas di sini juga.
+        owned: bool,
+    }
+
+    impl Com {
+        fn enter() -> Result<Self, String> {
+            let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            if result.is_ok() {
+                Ok(Self { owned: true })
+            } else if result == RPC_E_CHANGED_MODE {
+                Ok(Self { owned: false })
+            } else {
+                Err(result.message())
+            }
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.owned {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
     /// Media Foundation dan COM untuk thread ini, dilepas saat selesai.
-    struct Session;
+    struct Session {
+        /// Dilepas sesudah Media Foundation dimatikan.
+        _com: Com,
+    }
 
     impl Session {
         fn start() -> Result<Self, String> {
-            unsafe {
-                CoInitializeEx(None, COINIT_MULTITHREADED)
-                    .ok()
-                    .map_err(|e| e.message())?;
-                if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) {
-                    CoUninitialize();
-                    return Err(format!("Media Foundation tidak tersedia ({})", e.message()));
-                }
-            }
-            Ok(Self)
+            let com = Com::enter()?;
+            unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }
+                .map_err(|e| format!("Media Foundation tidak tersedia ({})", e.message()))?;
+            Ok(Self { _com: com })
         }
     }
 
@@ -151,7 +183,6 @@ mod imp {
         fn drop(&mut self) {
             unsafe {
                 let _ = MFShutdown();
-                CoUninitialize();
             }
         }
     }
@@ -483,6 +514,68 @@ mod imp {
             }
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::System::Com::{
+            APTTYPE, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_STA, APTTYPEQUALIFIER,
+            APTTYPEQUALIFIER_IMPLICIT_MTA, COINIT_APARTMENTTHREADED, CoGetApartmentType,
+        };
+
+        /// Mode COM yang dipasang thread ini sendiri. `None` juga bila thread
+        /// ini hanya menumpang COM banyak-thread milik thread lain.
+        fn apartment() -> Option<APTTYPE> {
+            let mut kind = APTTYPE::default();
+            let mut qualifier = APTTYPEQUALIFIER::default();
+            unsafe { CoGetApartmentType(&mut kind, &mut qualifier) }.ok()?;
+            (qualifier != APTTYPEQUALIFIER_IMPLICIT_MTA).then_some(kind)
+        }
+
+        /// Thread tampilan memakai COM satu-thread yang dipasang winit. Dulu
+        /// sesi video gagal di sana ("Cannot change thread mode after it is
+        /// set"), sehingga video dari akun tidak pernah mendapat gambar diam.
+        #[test]
+        fn com_of_the_ui_thread_is_used_and_left_alone() {
+            std::thread::spawn(|| {
+                unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+                    .ok()
+                    .unwrap();
+                let before = apartment();
+                assert!(matches!(before, Some(APTTYPE_STA | APTTYPE_MAINSTA)));
+
+                let com = Com::enter().expect("COM satu-thread harus diterima");
+                assert!(!com.owned);
+                drop(com);
+                assert_eq!(apartment(), before);
+
+                // Media Foundation tidak ada di setiap Windows (misalnya
+                // Windows Server di CI); hanya itu yang boleh menggagalkan sesi.
+                match Session::start() {
+                    Ok(session) => drop(session),
+                    Err(e) => assert!(e.starts_with("Media Foundation tidak tersedia"), "{e}"),
+                }
+                assert_eq!(apartment(), before);
+                unsafe { CoUninitialize() };
+            })
+            .join()
+            .unwrap();
+        }
+
+        #[test]
+        fn com_of_our_own_threads_is_released() {
+            std::thread::spawn(|| {
+                assert_eq!(apartment(), None);
+                let com = Com::enter().unwrap();
+                assert!(com.owned);
+                assert_eq!(apartment(), Some(APTTYPE_MTA));
+                drop(com);
+                assert_eq!(apartment(), None);
+            })
+            .join()
+            .unwrap();
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -519,6 +612,33 @@ mod tests {
         assert_eq!(output_size(4096, 2160), Some((1920, 1012)));
         // Video tegak (potret) dibatasi tingginya.
         assert_eq!(output_size(1080, 1920), Some((608, 1080)));
+    }
+
+    /// Gambar diam video sungguhan dari thread ber-COM satu-thread, seperti
+    /// thread tampilan:
+    /// `LENTERA_TEST_VIDEO=<berkas>[;<berkas>…] cargo test -p lentera-app real_video -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "butuh video uji di LENTERA_TEST_VIDEO"]
+    fn real_video_gives_poster_on_the_ui_thread_apartment() {
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+        };
+        let list = std::env::var("LENTERA_TEST_VIDEO").expect("LENTERA_TEST_VIDEO");
+        std::thread::spawn(move || {
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+                .ok()
+                .unwrap();
+            for file in list.split(';').filter(|f| !f.is_empty()) {
+                match poster(Path::new(file)) {
+                    Ok(p) => println!("{file}: gambar diam {}×{}", p.width, p.height),
+                    Err(e) => panic!("{file}: gambar diam gagal: {e}"),
+                }
+            }
+            unsafe { CoUninitialize() };
+        })
+        .join()
+        .unwrap();
     }
 
     /// Membuka video sungguhan, yang tidak ada di repositori:

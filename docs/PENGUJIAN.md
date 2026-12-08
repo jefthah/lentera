@@ -1110,3 +1110,47 @@ Belum diuji:
 - Pembaruan otomatis 0.10.0 → 0.11.0 lewat GitHub Releases, setelah rilis diterbitkan. Saat bagian ini ditulis 0.10.1 masih draf, jadi rilis terbit terakhir adalah 0.10.0.
 - Hal yang belum diuji di bagian **Daftar kitab di tab Alkitab**: papan ketik asli setelah kitab diklik, terjemahan yang tidak lengkap di aplikasi, skala tampilan selain 100%, layar sentuh, dan Mac sungguhan.
 - PC gereja dan proyektor sungguhan.
+
+## Gambar diam video dari akun — 8 Desember 2026
+
+Belum dirilis. Dari laporan pengguna 0.11.0 di komputer kedua (laptop): video latar yang diunduh dari akun tampil sebagai kotak hitam, dan memilihnya memunculkan "Latar 3DDV1-005-01P-A29.mpg: The system cannot find the path specified. (os error 3) Latar umum kembali ke warna." Diperbaiki dan diuji di komputer pengembangan (Windows 11, dua monitor) dari `main` `3948e2c` (`v0.11.0`), dengan build profil `ci` di folder data sementara. Folder data asli hanya dibaca.
+
+- Penyebab: gambar diam (`backgrounds/posters`) tidak ikut disinkron, jadi dibuat dari videonya di setiap komputer. `ensure_poster` membuatnya di thread tampilan. Di sana `Session::start` memanggil `CoInitializeEx(COINIT_MULTITHREADED)`, yang ditolak dengan `RPC_E_CHANGED_MODE` ("Cannot change thread mode after it is set.") karena winit sudah memasang COM satu-thread di thread itu (`OleInitialize`, untuk seret-lepas) saat jendela pertama dibuat. Galatnya dibuang. Karena berkas videonya ada, pilihan latar lalu dilepas, dan perubahan itu ikut tersinkron ke akun.
+- Slint membuat jendela winit baru saat jendela ditampilkan. Jadi gambar diam masih bisa dibuat sebelum itu, yaitu untuk latar umum dan latar materi pertama saat Lentera dibuka, dan tidak pernah sesudahnya. Buktinya di profil pengguna di komputer pengembangan: 103 video, tetapi hanya 2 gambar diam, keduanya bertanggal saat Lentera dibuka 7 Desember. Sisanya terhapus 30 November dan tidak pernah dibuat lagi.
+- Menambah video tidak terpengaruh: `add_background_file` berjalan di thread lain.
+- Perbaikan pertama (`video.rs`): `Com::enter` memakai COM yang sudah terpasang di thread itu apa adanya, dan hanya melepas COM yang dipasangnya sendiri. Media Foundation bekerja di kedua mode.
+- Perbaikan kedua (`main.rs`, `akun.rs`): gambar diam tidak lagi dibuat di thread tampilan. `make_posters` membuatnya satu per satu di thread lain:
+  - dipanggil saat Lentera dibuka, saat profil dibuka, setelah sinkron mengubah latar, setelah latar selesai diunduh (`Work::Installed`), dan saat galeri dibuka;
+  - video yang dipakai layar didahulukan. Selama video diputar di proyektor, video lain menunggu dan diperiksa lagi tiap 5 detik;
+  - ubin galerinya bertanda **Menyiapkan…**, dan pilihan latarnya tidak dilepas selama itu;
+  - video yang gagal dibuka dicatat dan tidak dicoba lagi sampai berkasnya diganti atau profil dibuka lagi. Di profil yang tersambung ke akun pilihannya dipertahankan dengan pesan, dan videonya tidak diputar di komputer itu. Di profil tanpa akun pilihannya dilepas dengan pesan, seperti sebelumnya.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 131 tes `lentera-core` dan 3 tes `lentera-app` lulus, termasuk 2 tes baru:
+  - di thread ber-COM satu-thread, `Com::enter` berhasil tanpa memasang COM, dan mode COM thread itu tidak berubah sesudah `Session` dilepas. Sebelum perbaikan tes ini gagal dengan "Cannot change thread mode after it is set.";
+  - di thread sendiri, COM banyak-thread dipasang lalu dilepas lagi.
+- Tes video sungguhan (`real_video`, biasanya dilewati) dengan empat video dari profil pengguna (WMV 640×480, MPG 320×240, AVI 512×336, MP4 1080×1080):
+  - tes baru membuat gambar diam dari thread ber-COM satu-thread. Sebelum perbaikan tes ini gagal dengan galat yang sama (dicoba dengan `002_JumpBack.mpg`); sesudahnya keempat video berhasil;
+  - tes lama (gambar diam dan 4 detik pemutaran) tetap lulus.
+- Uji alur UI build `ci` di folder kosong: 46/46 tanpa video, tidak berubah. Dengan `LENTERA_SMOKE_VIDEO`: 56/56 (sebelumnya 51), dijalankan dengan `3DDV1-005-01P-A29.mpg` dari laporan pengguna dan dengan `y2mate.com - Jesus Background Test_1080p.wmv`. Lima pemeriksaan baru:
+  - selagi video diputar di proyektor, folder `posters` dan `thumbs` dihapus, lalu jalur "latar selesai diunduh" dipanggil: latar umum tetap terpilih, gambar diamnya sedang dibuat di thread lain, dan ubinnya bertanda **Menyiapkan…**;
+  - gambar diamnya ada lagi, tampil di kotak **Latar umum** dan di ubinnya, dan latar umum masih tersimpan di profil;
+  - video kedua yang datang selagi video diputar menunggu, dengan ubin **Menyiapkan…**;
+  - setelah proyektor digelapkan, gambar diam video kedua dibuat pada pemeriksaan ulang berikutnya;
+  - berkas bernama `Rusak.mp4` yang bukan video dicoba sekali: ubinnya kosong tanpa **Menyiapkan…**, tidak dicoba lagi, dan latar lain tidak terganggu.
+- Simulasi komputer kedua: profil uji berisi salinan ke-103 video profil pengguna (39 MP4, 24 WMV, 33 MPG, 7 AVI; 2.699 MB) tanpa folder `posters` dan `thumbs`, dengan latar umum sebuah video WMV. Build `ci` dijalankan seperti biasa (bukan uji alur), tanpa akun:
+  - 103 dari 103 gambar diam dan gambar kecil dibuat dalam 19–20 detik (dua kali jalan), dan latar umum tetap terpilih di `library.db`;
+  - thread tampilan tetap menjawab: pesan `WM_NULL` yang dikirim tiap ±50 ms dijawab dengan median 0,1 ms dan paling lama 8 ms;
+  - memori proses naik sementara selama video besar dibuka (puncak working set sekitar 800 MB), lalu turun ke 113 MB setelah selesai.
+- Simulasi video yang tidak bisa dibuka: profil uji berisi 4 video sungguhan dan `Rusak.mp4` (13 byte) sebagai latar umum. Keempat gambar diam dibuat di kedua profil.
+  - Profil tanpa akun: latar umum dilepas (`background_image` kosong).
+  - Profil bertanda tersambung ke akun (`sync_account` diisi, tanpa server): latar umum tetap `Rusak.mp4`.
+- Folder data uji dihapus setelah dipakai. Tangkapan layar tidak disimpan di repo.
+
+Belum diuji:
+
+- Komputer kedua sungguhan dengan akun dan server: unduhan lewat sinkron, lalu gambar diam. Uji alur memanggil fungsi yang sama dengan yang dipanggil setelah unduhan selesai, tanpa server.
+- Video yang bisa dibuka di satu komputer tetapi tidak di komputer lain (codec tidak ada). Aturannya hanya diuji dengan berkas yang bukan video, dan pesannya di layar tidak dilihat.
+- macOS (menunggu CI). Di sana video dari akun tidak punya gambar diam; di profil yang tersambung ke akun pilihannya kini dipertahankan dan videonya tidak diputar.
+- PC lemah: waktu membuat gambar diam, dan memori saat video besar dibuka.
+- Menghapus video tepat saat gambar diamnya dibuat. Windows menolak menghapus berkas yang sedang dibuka, jadi Lentera memberi pesan dan penghapusan bisa diulang.
+- PC gereja dan proyektor sungguhan.

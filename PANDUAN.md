@@ -112,7 +112,7 @@ Untuk semua gambar latar:
 - Paling besar 500 MB per video. Video disalin apa adanya ke folder profil, tanpa diperkecil, jadi galeri dengan banyak video memakan ruang disk.
 - Bila video tidak bisa diputar, misalnya rusak atau codecnya tidak dikenal, Lentera memberi pesan dan proyektor memakai gambar diamnya.
 - Uji video di komputer dan proyektor gereja sebelum ibadah. Dengan video, Lentera memakai sekitar 200 MiB RAM.
-- macOS belum bisa memutar video. Video yang sudah ada di profil tampil sebagai gambar diamnya.
+- macOS belum bisa memutar video. Video yang sudah ada di profil tampil sebagai gambar diamnya. Video dari akun tidak punya gambar diam di macOS: layar memakai latar umum atau warna, dan pilihan latarnya tidak diubah.
 
 Setiap profil punya galeri sendiri. Dengan akun, galeri ikut disinkron ke komputer lain (lihat **Latar di akun**).
 
@@ -266,6 +266,8 @@ Gambar dan video yang ditambahkan ke galeri latar ikut tersimpan di akun, lalu d
 - **Mengunggah dan mengunduh** berjalan sedikit demi sedikit di belakang layar, setelah sinkron dan setelah latar ditambahkan. Kemajuannya tampil di menu akun, misalnya "Mengunduh latar Natal: 12 MB dari 48 MB".
 - **Selama video diputar di proyektor**, pemindahan berhenti sementara supaya video tidak tersendat, lalu lanjut setelah video selesai.
 - **Latar yang belum selesai diunduh** tampil di galeri sebagai ubin **Mengunduh…**. Materi dan latar umum yang memakainya tetap memilih latar itu; sementara itu, layar memakai latar umum atau warna. Unduhan yang terputus dilanjutkan, tidak diulang dari awal.
+- **Video dari akun** datang tanpa gambar diamnya, karena setiap komputer membuatnya sendiri dari videonya. Lentera membuatnya di belakang layar setelah video selesai diunduh; sampai selesai, ubinnya bertanda **Menyiapkan…**. Latar yang memakai video itu tetap terpilih, dan videonya sudah bisa diputar di proyektor. Selama video diputar di proyektor, gambar diam video lain menunggu.
+- **Video yang tidak bisa dibuka di komputer ini**, misalnya karena codecnya tidak ada, tetap terpilih di profil supaya komputer lain tetap memakainya. Lentera menyebut alasannya, ubinnya kosong, dan di komputer ini layar memakai latar umum atau warna.
 - **Latar yang dihapus** di satu komputer ikut terhapus di komputer lain.
 - **Nama sama, gambar berbeda:** bila dua komputer menambahkan latar berbeda dengan nama yang sama sebelum sinkron, latar yang datang belakangan diberi nama lain, misalnya "Natal (2).jpg". Materi dan latar umum ikut nama barunya. Gambar yang sama persis menjadi satu latar.
 - **Ruang akun:** setiap akun punya ruang 10 GB untuk latar. Bila penuh, latar baru tetap bisa dipakai di komputer ini, tetapi tidak diunggah sampai ada latar yang dihapus. Gambar yang sama di beberapa profil hanya dihitung sekali.

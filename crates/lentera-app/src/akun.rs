@@ -347,6 +347,11 @@ impl App {
         }
         if effect.changed.as_deref() == Some(current.as_str()) {
             self.reload_profile();
+            // Galeri ikut diperbarui: latar terpilih bisa berganti, dan latar
+            // yang dihapus di komputer lain tidak boleh tetap bisa dipilih.
+            if self.gallery_shown.get() {
+                self.refresh_background_tiles();
+            }
         } else if effect.backgrounds.as_deref() == Some(current.as_str()) {
             self.apply_background();
             self.refresh_background_tiles();
@@ -438,12 +443,11 @@ impl App {
     // ----- Berkas latar -----
 
     /// Gambar latar dan gambar kecil yang sudah dibuka dibuang, supaya dibuka
-    /// lagi dari berkas. Video yang tadi tidak bisa dibuka dicoba lagi,
-    /// karena berkasnya mungkin sudah diganti.
+    /// lagi dari berkas. Video yang tidak bisa dibuka tidak dicoba lagi di
+    /// sini, tetapi bila berkasnya berubah (lihat `Posters::failure`).
     fn forget_pictures(&self) {
         self.pictures.borrow_mut().clear();
         self.bg_thumbs.borrow_mut().clear();
-        self.posters.borrow_mut().failed.clear();
     }
 
     /// Mulai memindahkan berkas latar: setelah sinkron, atau setelah latar
@@ -608,10 +612,7 @@ impl App {
     /// di sini, di thread lain.
     pub(crate) fn background_arrived(&self, name: &str) {
         // Isinya baru: video yang tadi tidak bisa dibuka dicoba lagi.
-        self.posters
-            .borrow_mut()
-            .failed
-            .remove(&name.to_lowercase());
+        self.posters.borrow_mut().forget(name);
         self.reopen_background(name);
         self.refresh_background_tiles();
         self.make_posters();

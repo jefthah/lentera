@@ -213,13 +213,87 @@ fn background_label(name: &str) -> &str {
     background::label(name)
 }
 
+/// Nomor baris `new` yang berbeda dari `old`, bila keduanya memuat baris yang
+/// sama menurut `key`, dalam urutan yang sama. `None` bila ada baris yang
+/// bertambah, berkurang, atau pindah tempat.
+fn changed_rows<T: PartialEq, K: PartialEq>(
+    old: &[T],
+    new: &[T],
+    key: impl Fn(&T) -> K,
+) -> Option<Vec<usize>> {
+    if old.len() != new.len() || old.iter().zip(new).any(|(a, b)| key(a) != key(b)) {
+        return None;
+    }
+    Some(
+        old.iter()
+            .zip(new)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| i)
+            .collect(),
+    )
+}
+
+/// Mengisi `model` dengan `rows`. Bila barisnya tetap sama (lihat
+/// `changed_rows`), hanya baris yang berubah yang diganti. Mengganti seluruh
+/// model membuat Slint membuat ulang semua elemennya: klik yang sedang ditekan
+/// hilang, dan sorotan arahan tetikus padam.
+fn update_rows<T: Clone + PartialEq + 'static, K: PartialEq>(
+    model: &VecModel<T>,
+    rows: Vec<T>,
+    key: impl Fn(&T) -> K,
+) {
+    let old: Vec<T> = model.iter().collect();
+    match changed_rows(&old, &rows, key) {
+        Some(changed) => {
+            for i in changed {
+                model.set_row_data(i, rows[i].clone());
+            }
+        }
+        None => model.set_vec(rows),
+    }
+}
+
+/// Ukuran dan waktu ubah berkas. Berkas yang diganti, misalnya diunduh lagi
+/// atau ditimpa di luar Lentera, dikenali dari sini.
+type Stamp = (u64, std::time::SystemTime);
+
+fn file_stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
 /// Membuat gambar diam video latar `name` dari videonya. Dijalankan di thread
 /// lain (lihat `App::make_posters`): membuka video butuh sepersekian detik,
-/// lebih lama di komputer yang lemah.
-fn make_poster(profile_dir: &Path, name: &str) -> Result<(), String> {
-    let path = background::video_path(profile_dir, name)?;
-    let poster = video::poster(&path)?;
-    background::save_poster(profile_dir, name, &poster)
+/// lebih lama di komputer yang lemah. Mengembalikan juga ukuran dan waktu ubah
+/// berkas yang dibuka (lihat `Posters::failure`). Gambar diam dari berkas yang
+/// diganti atau dihapus selama dibuka tidak disimpan.
+fn make_poster(profile_dir: &Path, name: &str) -> (Option<Stamp>, Result<(), String>) {
+    let file = background::folder(profile_dir).join(name);
+    let stamp = file_stamp(&file);
+    let replaced = || {
+        Err(format!(
+            "Video latar {} diganti selama dibuka.",
+            background_label(name)
+        ))
+    };
+    let result = background::video_path(profile_dir, name)
+        .and_then(|path| video::poster(&path))
+        .and_then(|poster| {
+            if file_stamp(&file) != stamp {
+                return replaced();
+            }
+            background::save_poster(profile_dir, name, &poster)?;
+            // Berkas bisa diganti selagi gambar diamnya disimpan, misalnya
+            // unduhan versi baru yang membuang gambar diam lama sebelum yang
+            // ini tertulis. Gambar diam isi lama itu dibuang lagi.
+            if file_stamp(&file) != stamp {
+                background::forget_previews(profile_dir, name);
+                return replaced();
+            }
+            Ok(())
+        });
+    (stamp, result)
 }
 
 /// Video untuk uji alur (`--ui-smoke-test`), dari variabel LENTERA_SMOKE_VIDEO.
@@ -230,6 +304,8 @@ fn smoke_video() -> Option<PathBuf> {
 
 /// Nama berkas di uji alur yang bernama video tetapi bukan video.
 const SMOKE_BROKEN_VIDEO: &str = "Rusak.mp4";
+/// Latar uji alur yang dianggap masih diunduh: berkasnya tidak pernah ada.
+const SMOKE_COMING: &str = "Belum Diunduh.jpg";
 
 /// Nama video latar kedua di uji alur: salinan video `first`.
 fn smoke_second_video(first: &str) -> String {
@@ -382,9 +458,51 @@ struct Posters {
     /// Satu video sedang dibuka di thread lain.
     busy: bool,
     /// Video profil yang sedang dibuka yang gambar diamnya tidak bisa dibuat
-    /// di komputer ini, menurut namanya dalam huruf kecil, dengan pesannya.
-    /// Tidak dicoba lagi sampai berkasnya diganti atau profil dibuka lagi.
-    failed: HashMap<String, String>,
+    /// di komputer ini, menurut namanya dalam huruf kecil. Tidak dicoba lagi
+    /// selama berkasnya sama, sampai profil dibuka lagi. Dilupakan setelah
+    /// gambar diamnya berhasil dibuat, berkasnya diunduh lagi, atau dihapus.
+    failed: HashMap<String, PosterFailure>,
+}
+
+struct PosterFailure {
+    /// Berkas yang dicoba (lihat `make_poster`).
+    stamp: Option<Stamp>,
+    error: String,
+    at: Instant,
+}
+
+impl Posters {
+    /// Gambar diam video `name` tidak bisa dibuat dari berkas `stamp`.
+    fn fail(&mut self, name: &str, stamp: Option<Stamp>, error: String) {
+        let at = Instant::now();
+        self.failed
+            .insert(name.to_lowercase(), PosterFailure { stamp, error, at });
+    }
+
+    /// Video `name` pernah gagal dicoba, mungkin dengan berkas yang lain.
+    fn tried(&self, name: &str) -> bool {
+        self.failed.contains_key(&name.to_lowercase())
+    }
+
+    /// Melupakan kegagalan video `name`.
+    fn forget(&mut self, name: &str) {
+        self.failed.remove(&name.to_lowercase());
+    }
+
+    /// Video `name` baru saja gagal dicoba. Bila berkasnya sudah berubah,
+    /// berkas itu mungkin masih ditulis, misalnya sedang disalin.
+    fn tried_lately(&self, name: &str) -> bool {
+        self.failed
+            .get(&name.to_lowercase())
+            .is_some_and(|failure| failure.at.elapsed() < POSTER_PAUSE)
+    }
+
+    /// Pesan bila gambar diam video `name` di folder latar `folder` tidak bisa
+    /// dibuat. Bila berkasnya sudah berubah sejak dicoba, videonya dicoba lagi.
+    fn failure(&self, folder: &Path, name: &str) -> Option<&str> {
+        let failure = self.failed.get(&name.to_lowercase())?;
+        (failure.stamp == file_stamp(&folder.join(name))).then_some(failure.error.as_str())
+    }
 }
 
 /// Jeda pemeriksaan ulang saat gambar diam menunggu video di proyektor
@@ -403,6 +521,12 @@ struct Smoke {
     report: PathBuf,
     /// Akhir jeda pemutaran video (LENTERA_SMOKE_HOLD).
     hold_until: Option<Instant>,
+    /// Profil uji dianggap tersambung ke akun (lihat `App::linked`). Uji alur
+    /// tidak memakai akun maupun server.
+    linked: bool,
+    /// Latar yang dianggap sedang menunggu diunduh dari akun (lihat
+    /// `App::download_queued`).
+    queued: Option<String>,
 }
 
 /// Batas tunggu satu langkah uji, dalam detak 450 ms (sekitar 5 detik).
@@ -1141,6 +1265,7 @@ impl App {
             return;
         }
         self.select(id as u64, None);
+        self.tell_hidden_background(id as u64);
     }
 
     fn select_service(&self, index: i32) {
@@ -1152,6 +1277,7 @@ impl App {
             .and_then(|i| self.state.borrow().library.order().get(i).copied());
         if let Some(id) = id {
             self.select(id, Some(index as usize));
+            self.tell_hidden_background(id);
         }
     }
 
@@ -2371,7 +2497,7 @@ impl App {
             None => self.status("Pilih materi terlebih dahulu.", false),
             Some((None, _)) => self.status("Materi masih kosong. Isi teks terlebih dahulu.", false),
             Some((Some(slide), service)) => {
-                let passage = Library::is_scratch(slide.item);
+                let (item, passage) = (slide.item, Library::is_scratch(slide.item));
                 {
                     let mut st = self.state.borrow_mut();
                     st.live = Some(slide);
@@ -2383,10 +2509,12 @@ impl App {
                 if passage {
                     self.remember_passage();
                 }
-                self.status(
-                    "Tayang. PageDown / PageUp: pindah slide. F6: gelapkan. F11: layar penuh.",
-                    true,
-                );
+                if !self.tell_hidden_background(item) {
+                    self.status(
+                        "Tayang. PageDown / PageUp: pindah slide. F6: gelapkan. F11: layar penuh.",
+                        true,
+                    );
+                }
             }
         }
     }
@@ -2439,6 +2567,9 @@ impl App {
             self.refresh_preview();
         }
         self.refresh_live();
+        if to.item != current.item {
+            self.tell_hidden_background(to.item);
+        }
     }
 
     fn toggle_blackout(&self) {
@@ -2700,13 +2831,27 @@ impl App {
     fn apply_live_background(&self) {
         let live = self.state.borrow().live.as_ref().map(|slide| slide.item);
         let picture = self.picture_for(live);
-        let (caption, name, showing) = {
+        let dir = self.profile_dir();
+        let (caption, name, waiting, showing) = {
             let st = self.state.borrow();
             let item = live.and_then(|id| st.library.item(id));
-            // Sesudah `picture_for`: latar yang hilang sudah dilepas.
-            let name = item
-                .and_then(|item| item.background.clone())
-                .or_else(|| st.library.background_image.clone());
+            let own = item.and_then(|item| item.background.clone());
+            // Sesudah `picture_for`: latar yang hilang sudah dilepas. Latar
+            // yang tetap dipilih tetapi belum bisa tampil di sini (masih
+            // diunduh, atau video yang tidak bisa dibuka) digantikan latar
+            // umum, lalu warna. Keterangannya menyebut latar yang tampil.
+            let shown = |name: &String| self.shown_here(&dir, name);
+            // Latar materi yang berkasnya belum ada (masih diunduh, akan
+            // diunduh lagi, atau catatannya belum datang), atau yang versi
+            // barunya menunggu diunduh.
+            let waiting = own.as_ref().is_some_and(|name| {
+                !shown(name)
+                    && (!background::folder(&dir).join(name).is_file()
+                        || self.download_queued(name))
+            });
+            let name = own
+                .filter(shown)
+                .or_else(|| st.library.background_image.clone().filter(shown));
             let caption = item.map_or_else(String::new, |item| {
                 let latar = match &name {
                     Some(name) if background::is_video(name) => {
@@ -2721,20 +2866,17 @@ impl App {
                 };
                 format!("{} · latar {latar}", kind_label(item.kind))
             });
-            (caption, name, st.output_visible && !st.blackout)
+            (caption, name, waiting, st.output_visible && !st.blackout)
         };
         self.ui.set_live_caption(caption.into());
-        // Video hanya diputar saat proyektor terbuka dan tidak digelapkan,
-        // bila berkasnya sudah ada (latar dari akun bisa masih diunduh) dan
-        // bisa dibuka di komputer ini. Pemutar yang gagal tetap dianggap
-        // memutar, dan menahan pemindahan latar serta gambar diam video lain.
-        let dir = self.profile_dir();
-        let video = name.filter(|name| {
-            showing
-                && background::is_video(name)
-                && background::folder(&dir).join(name).is_file()
-                && self.poster_failure(&dir, name).is_none()
-        });
+        // Video hanya diputar saat proyektor terbuka dan tidak digelapkan.
+        // Pemindahan latar, termasuk pemeriksaan folder yang mengantrekan lagi
+        // berkas yang hilang, menunggu selama video diputar (`transfer_step`).
+        // Jadi video latar umum juga berhenti selama berkas latar materi belum
+        // ada di sini, seperti di 0.11.0, atau selama versi barunya menunggu
+        // diunduh. Pemutar yang gagal tetap dianggap memutar, dan menahan
+        // pemindahan latar serta gambar diam video lain.
+        let video = name.filter(|name| showing && !waiting && background::is_video(name));
         let has = picture.is_some();
         if !self.play_video(video) {
             let image = picture.unwrap_or_default();
@@ -2838,13 +2980,82 @@ impl App {
     /// ke akun dan hilang juga di komputer lain.
     fn background_may_arrive(&self, name: &str) -> bool {
         let dir = self.profile_dir();
-        let linked = self.state.borrow().store.linked();
+        let linked = self.linked();
         if !background::folder(&dir).join(name).exists() {
             return linked;
         }
         background::is_video(name)
             && !background::has_poster(&dir, name)
             && (linked || self.poster_pending(&dir, name))
+    }
+
+    /// Profil yang dibuka tersambung ke akun. Langkah video uji alur
+    /// menganggap profil ujinya tersambung (`Smoke::linked`).
+    fn linked(&self) -> bool {
+        self.state.borrow().store.linked()
+            || self
+                .smoke
+                .borrow()
+                .as_ref()
+                .is_some_and(|smoke| smoke.linked)
+    }
+
+    /// Latar `name` bisa tampil di komputer ini: berkasnya sudah ada, dan bila
+    /// video, bisa dibuka di sini. Gambar diamnya boleh belum selesai dibuat,
+    /// kecuali bila video itu pernah gagal dibuka: berkas yang berubah
+    /// sesudahnya, misalnya masih disalin, baru diputar setelah gambar diamnya
+    /// berhasil dibuat.
+    fn shown_here(&self, dir: &Path, name: &str) -> bool {
+        background::folder(dir).join(name).is_file()
+            && self.poster_failure(dir, name).is_none()
+            && (background::has_poster(dir, name) || !self.posters.borrow().tried(name))
+    }
+
+    /// Latar `name` dari akun menunggu diunduh ke profil yang sedang dibuka,
+    /// termasuk versi baru latar yang berkas lamanya masih ada. Uji alur bisa
+    /// menganggap satu latar menunggu (`Smoke::queued`).
+    fn download_queued(&self, name: &str) -> bool {
+        let key = name.to_lowercase();
+        let smoke = self.smoke.borrow().as_ref().and_then(|s| s.queued.clone());
+        smoke.is_some_and(|queued| queued.to_lowercase() == key)
+            || self
+                .state
+                .borrow()
+                .store
+                .pending_backgrounds()
+                .unwrap_or_default()
+                .iter()
+                .any(|pending| pending.name.to_lowercase() == key)
+    }
+
+    /// Alasan latar `name` tidak tampil di komputer ini walaupun tetap
+    /// dipilih: video yang tidak bisa dibuka di sini. Latar yang masih diunduh
+    /// atau disiapkan tidak punya alasan; sebentar lagi latar itu tampil,
+    /// kecuali video di sistem yang belum bisa membuka video.
+    fn hidden_reason(&self, name: &str) -> Option<String> {
+        let dir = self.profile_dir();
+        let coming = !background::folder(&dir).join(name).is_file();
+        if coming && (video::SUPPORTED || !background::is_video(name)) {
+            return None;
+        }
+        let error = self.poster_failure(&dir, name)?;
+        Some(format!("{error} {NOT_SHOWN_HERE}"))
+    }
+
+    /// Menyebut alasannya bila latar materi `id` sendiri tetap dipilih tetapi
+    /// tidak tampil di komputer ini. Mengembalikan `true` bila pesan tampil.
+    fn tell_hidden_background(&self, id: u64) -> bool {
+        let own = self
+            .state
+            .borrow()
+            .library
+            .item(id)
+            .and_then(|item| item.background.clone());
+        let Some(reason) = own.and_then(|name| self.hidden_reason(&name)) else {
+            return false;
+        };
+        self.status(&reason, false);
+        true
     }
 
     /// Gambar latar umum. Gambar yang hilang atau rusak dilepas: latar umum
@@ -2889,12 +3100,19 @@ impl App {
         self.general_picture()
     }
 
-    /// Gambar latar yang sudah dibuka, atau dibuka sekarang.
+    /// Gambar latar yang sudah dibuka, atau dibuka sekarang. Gambar yang
+    /// berkasnya sudah hilang, misalnya terhapus di luar Lentera, tidak
+    /// dipakai lagi, supaya layar dan keterangan tayang sama dengan latar
+    /// yang belum dibuka.
     fn picture(&self, name: &str) -> Result<Image, String> {
-        if let Some(image) = self.pictures.borrow().get(name) {
-            return Ok(image.clone());
-        }
         let dir = self.profile_dir();
+        let cached = self.pictures.borrow().get(name).cloned();
+        if let Some(image) = cached {
+            if background::folder(&dir).join(name).is_file() {
+                return Ok(image);
+            }
+            self.pictures.borrow_mut().remove(name);
+        }
         let picture = match background::load(&dir, name) {
             Ok(picture) => picture,
             Err(e) => {
@@ -2976,11 +3194,11 @@ impl App {
         video::SUPPORTED
             && background::is_video(name)
             && !background::has_poster(dir, name)
-            && !self
+            && self
                 .posters
                 .borrow()
-                .failed
-                .contains_key(&name.to_lowercase())
+                .failure(&background::folder(dir), name)
+                .is_none()
     }
 
     /// Pesan bila video latar `name` tidak bisa ditampilkan di komputer ini:
@@ -2998,9 +3216,8 @@ impl App {
         }
         self.posters
             .borrow()
-            .failed
-            .get(&name.to_lowercase())
-            .cloned()
+            .failure(&background::folder(dir), name)
+            .map(str::to_owned)
     }
 
     /// Membuat gambar diam untuk video latar profil ini yang belum punya,
@@ -3020,18 +3237,28 @@ impl App {
             .into_iter()
             .filter(|name| self.poster_pending(&dir, name))
             .collect();
+        // Video yang berubah sesudah gagal dicoba lagi paling cepat sesudah
+        // POSTER_PAUSE, supaya berkas yang masih disalin tidak dibuka terus.
+        let ready: Vec<&String> = {
+            let posters = self.posters.borrow();
+            waiting
+                .iter()
+                .filter(|name| !posters.tried_lately(name))
+                .collect()
+        };
         let used: Vec<String> = self
             .backgrounds_in_use()
             .iter()
             .map(|name| name.to_lowercase())
             .collect();
-        let urgent = waiting
+        let urgent = ready
             .iter()
-            .find(|name| used.contains(&name.to_lowercase()));
+            .find(|name| used.contains(&name.to_lowercase()))
+            .copied();
         let next = if self.video.borrow().is_some() {
             urgent
         } else {
-            urgent.or(waiting.first())
+            urgent.or(ready.first().copied())
         };
         let Some(name) = next.cloned() else {
             if !waiting.is_empty() {
@@ -3050,27 +3277,38 @@ impl App {
         let (job_dir, job_name) = (dir.clone(), name.clone());
         akun::in_background(
             move || make_poster(&job_dir, &job_name),
-            move |result| {
+            move |(stamp, result)| {
                 if let Some(app) = weak.upgrade() {
-                    app.poster_made(&dir, &name, result);
+                    app.poster_made(&dir, &name, stamp, result);
                 }
             },
         );
     }
 
-    /// Gambar diam video `name` di folder profil `dir` selesai dibuat, atau
-    /// tidak bisa dibuat.
-    fn poster_made(&self, dir: &Path, name: &str, result: Result<(), String>) {
+    /// Gambar diam video `name` di folder profil `dir` selesai dibuat dari
+    /// berkas `stamp`, atau tidak bisa dibuat.
+    fn poster_made(
+        &self,
+        dir: &Path,
+        name: &str,
+        stamp: Option<Stamp>,
+        result: Result<(), String>,
+    ) {
         self.posters.borrow_mut().busy = false;
         // Profil bisa berganti selama videonya dibuka.
         if dir == self.profile_dir() {
-            let failed = result.err();
-            if let Some(error) = &failed {
-                self.posters
-                    .borrow_mut()
-                    .failed
-                    .insert(name.to_lowercase(), error.clone());
-            }
+            let failed = match result {
+                Ok(()) => {
+                    self.posters.borrow_mut().forget(name);
+                    None
+                }
+                Err(error) => {
+                    self.posters.borrow_mut().fail(name, stamp, error);
+                    // Berkas yang diganti selama dibuka tidak dihitung gagal:
+                    // isinya yang baru dicoba di bawah.
+                    self.poster_failure(dir, name)
+                }
+            };
             let used = self.background_in_use(name);
             // Latar yang dipakai layar diterapkan lagi: gambar diamnya tampil,
             // atau video yang tidak bisa dibuka dilepas dengan pesan.
@@ -3085,7 +3323,7 @@ impl App {
             // (lihat `background_may_arrive`), jadi alasannya disebut di sini.
             if let Some(error) = failed
                 && used
-                && self.state.borrow().store.linked()
+                && self.linked()
             {
                 self.status(&format!("{error} {NOT_SHOWN_HERE}"), false);
             }
@@ -3188,6 +3426,8 @@ impl App {
                         .clone()
                 };
                 let pending = pending_keys.contains(&name.to_lowercase());
+                // Video yang gambar diamnya masih dibuat di thread lain.
+                let preparing = !pending && self.poster_pending(&dir, name);
                 BackgroundTile {
                     name: name.into(),
                     label: background::label(name).into(),
@@ -3195,12 +3435,15 @@ impl App {
                     on: current.as_deref() == Some(name),
                     video: background::is_video(name),
                     pending,
-                    // Video yang gambar diamnya masih dibuat di thread lain.
-                    preparing: !pending && self.poster_pending(&dir, name),
+                    preparing,
+                    // Video yang tidak bisa dibuka di komputer ini.
+                    failed: !pending && !preparing && self.poster_failure(&dir, name).is_some(),
                 }
             })
             .collect();
-        self.background_tiles.set_vec(tiles);
+        // Setiap gambar diam atau unduhan yang selesai memperbarui galeri;
+        // ubin lain tidak dibuat ulang, supaya klik di galeri tidak hilang.
+        update_rows(&self.background_tiles, tiles, |tile| tile.name.clone());
     }
 
     /// Gambar di galeri diklik: dipakai untuk sasaran galeri (materi atau
@@ -3232,6 +3475,14 @@ impl App {
             }
         };
         if !changed {
+            // Ubin yang sudah terpilih diklik lagi: video yang tidak tampil di
+            // komputer ini menyebut alasannya lagi. Materi yang sudah dihapus,
+            // misalnya lewat sinkron selagi galerinya terbuka, tidak memakai
+            // latar apa pun.
+            let exists = target.is_none_or(|id| self.state.borrow().library.item(id).is_some());
+            if exists && let Some(reason) = name.as_deref().and_then(|n| self.hidden_reason(n)) {
+                self.status(&reason, false);
+            }
             return;
         }
         self.persist();
@@ -3257,12 +3508,8 @@ impl App {
         if applied {
             // Video yang tidak bisa dibuka di komputer ini tetap dipilih di
             // profil yang tersambung ke akun (lihat `background_may_arrive`).
-            let dir = self.profile_dir();
-            let failure = name
-                .as_deref()
-                .and_then(|name| self.poster_failure(&dir, name));
-            match failure {
-                Some(error) => self.status(&format!("{error} {NOT_SHOWN_HERE}"), false),
+            match name.as_deref().and_then(|name| self.hidden_reason(name)) {
+                Some(reason) => self.status(&reason, false),
                 None => self.status(&message, true),
             }
         }
@@ -3487,10 +3734,7 @@ impl App {
         }
         self.bg_thumbs.borrow_mut().remove(name);
         self.pictures.borrow_mut().remove(name);
-        self.posters
-            .borrow_mut()
-            .failed
-            .remove(&name.to_lowercase());
+        self.posters.borrow_mut().forget(name);
         let changed = {
             let mut st = self.state.borrow_mut();
             let general = st.library.background_image.as_deref() == Some(name);
@@ -3827,6 +4071,8 @@ impl App {
             waits: 0,
             checks: Vec::new(),
             hold_until: None,
+            linked: false,
+            queued: None,
             report,
         });
         let weak = Rc::downgrade(self);
@@ -4482,7 +4728,10 @@ impl App {
                         && background::is_video(&name)
                         && self.smoke_general_background() == name
                         && self.posters.borrow().busy
-                        && !self.ui.get_has_bg_picture(),
+                        && !self.ui.get_has_bg_picture()
+                        && self
+                            .background_tile(&name)
+                            .is_some_and(|t| t.on && t.preparing && !t.failed),
                 );
                 self.snapshot("ui-smoke-video-akun-menyiapkan.png", self.ui.window());
             }
@@ -4561,19 +4810,110 @@ impl App {
                     background::folder(&dir).join(SMOKE_BROKEN_VIDEO).is_file()
                         && !self.posters.borrow().busy
                         && self.poster_failure(&dir, SMOKE_BROKEN_VIDEO).is_some()
-                        && self
-                            .background_tile(SMOKE_BROKEN_VIDEO)
-                            .is_some_and(|t| !t.preparing && t.picture.size().width == 0)
+                        && self.background_tile(SMOKE_BROKEN_VIDEO).is_some_and(|t| {
+                            t.failed && !t.preparing && t.picture.size().width == 0
+                        })
                         && background::has_poster(&dir, &name)
-                        && self.background_tile(&name).is_some_and(|t| t.on),
+                        && self
+                            .background_tile(&name)
+                            .is_some_and(|t| t.on && !t.failed),
                 );
                 self.snapshot("ui-smoke-video-rusak.png", self.ui.window());
                 self.ui.invoke_close_backgrounds();
-                // Kedua video tambahan dihapus lagi, dan video pertama diputar
-                // lagi untuk uji hapus di bawah.
+                // Video pertama diputar lagi.
+                self.toggle_blackout();
+                // Profil yang tersambung ke akun: materi yang tayang memakai
+                // video yang tidak bisa dibuka di sini. Pilihannya tetap,
+                // alasannya disebut, dan video latar umum terus berputar.
+                if let Some(smoke) = self.smoke.borrow_mut().as_mut() {
+                    smoke.linked = true;
+                }
+                let live = self.state.borrow().live.as_ref().map(|slide| slide.item);
+                if let Some(id) = live {
+                    let serial = self.video_serial.load(Ordering::SeqCst);
+                    let playing = |app: &Self| {
+                        let caption = app.ui.get_live_caption();
+                        app.video.borrow().is_some()
+                            && app.video_serial.load(Ordering::SeqCst) == serial
+                            && caption.contains("latar video")
+                            && !caption.contains(background_label(SMOKE_BROKEN_VIDEO))
+                    };
+                    let told = |app: &Self| app.ui.get_status().contains(NOT_SHOWN_HERE);
+                    let broken = Some(SMOKE_BROKEN_VIDEO.to_owned());
+                    self.use_background(Some(id), broken.clone());
+                    let kept = self.state.borrow().library.item(id).map(|i| &i.background)
+                        == Some(&broken);
+                    self.check("video_hidden_kept", kept && told(self) && playing(self));
+                    // Ubinnya diklik lagi, lalu materinya dipilih: alasannya
+                    // disebut lagi.
+                    self.ui.set_status(SharedString::new());
+                    self.use_background(Some(id), broken.clone());
+                    let again = told(self);
+                    self.ui.set_status(SharedString::new());
+                    self.select_library(ui_id(id));
+                    self.check("video_hidden_reason_again", again && told(self));
+                    self.ui.set_status(SharedString::new());
+                    self.go_live();
+                    self.check("video_hidden_live", told(self) && playing(self));
+                    // Latar materi yang masih diunduh (berkasnya belum ada):
+                    // video latar umum berhenti supaya unduhannya tidak
+                    // menunggu, dan layar memakai gambar diamnya.
+                    let stopped = |app: &Self, hidden: &str| {
+                        let caption = app.ui.get_live_caption();
+                        app.video.borrow().is_none()
+                            && app.output.get_has_picture()
+                            && caption.contains("latar video")
+                            && !caption.contains(background_label(hidden))
+                    };
+                    let coming = Some(SMOKE_COMING.to_owned());
+                    self.use_background(Some(id), coming.clone());
+                    let kept = self.state.borrow().library.item(id).map(|i| &i.background)
+                        == Some(&coming);
+                    self.check(
+                        "video_waits_for_download",
+                        kept && stopped(self, SMOKE_COMING),
+                    );
+                    let queue = |app: &Self, name: Option<&str>| {
+                        if let Some(smoke) = app.smoke.borrow_mut().as_mut() {
+                            smoke.queued = name.map(str::to_owned);
+                        }
+                    };
+                    // Versi baru video yang tidak bisa dibuka di sini menunggu
+                    // diunduh, selagi berkas lamanya masih ada: video latar
+                    // umum juga berhenti.
+                    queue(self, Some(SMOKE_BROKEN_VIDEO));
+                    self.use_background(Some(id), broken.clone());
+                    self.check(
+                        "video_waits_for_new_version",
+                        stopped(self, SMOKE_BROKEN_VIDEO),
+                    );
+                    queue(self, None);
+                    // Materi kembali memakai latar umum.
+                    self.use_background(Some(id), None);
+                    // Latar umum yang tidak tampil di sini: keterangan tayang
+                    // menyebut warna yang tampil.
+                    self.use_background(None, broken.clone());
+                    let general = self.state.borrow().library.background_image == broken;
+                    let caption = self.ui.get_live_caption();
+                    self.check(
+                        "video_hidden_general_caption",
+                        general
+                            && self.video.borrow().is_none()
+                            && !self.output.get_has_picture()
+                            && !caption.is_empty()
+                            && !caption.contains("latar video"),
+                    );
+                    // Latar umum kembali ke video pertama, yang diputar lagi.
+                    self.use_background(None, Some(name.clone()));
+                } else {
+                    self.check("video_hidden_kept", false);
+                }
+                if let Some(smoke) = self.smoke.borrow_mut().as_mut() {
+                    smoke.linked = false;
+                }
+                // Kedua video tambahan dihapus lagi untuk uji hapus di bawah.
                 self.remove_background_now(SMOKE_BROKEN_VIDEO);
                 self.remove_background_now(&smoke_second_video(&name));
-                self.toggle_blackout();
             }
             33 => {
                 // Video yang sedang diputar bisa dihapus: pemutarnya dihentikan
@@ -4915,4 +5255,66 @@ fn main() {
         std::process::exit(1);
     }
     update::apply_after_exit(&args.raw);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Posters, changed_rows, file_stamp};
+
+    #[test]
+    fn poster_failure_lasts_while_the_file_stays_the_same() {
+        let folder =
+            std::env::temp_dir().join(format!("lentera-uji-gambar-diam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Video.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let mut posters = Posters::default();
+        posters.fail("Video.mp4", file_stamp(&file), "Rusak.".to_owned());
+        assert_eq!(posters.failure(&folder, "Video.mp4"), Some("Rusak."));
+        assert!(posters.tried_lately("video.mp4"));
+        assert_eq!(posters.failure(&folder, "Lain.mp4"), None);
+        assert!(!posters.tried_lately("Lain.mp4"));
+        // Ditimpa dengan isi lain, misalnya lewat Explorer: kegagalannya tidak
+        // berlaku lagi, tetapi tetap tercatat sampai dicoba lagi.
+        std::fs::write(&file, "xy").unwrap();
+        assert_eq!(posters.failure(&folder, "Video.mp4"), None);
+        assert!(posters.tried("VIDEO.mp4"));
+        posters.fail("Video.mp4", file_stamp(&file), "Rusak lagi.".to_owned());
+        assert_eq!(posters.failure(&folder, "Video.mp4"), Some("Rusak lagi."));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(posters.failure(&folder, "Video.mp4"), None);
+        posters.forget("video.MP4");
+        assert!(!posters.tried("Video.mp4") && !posters.tried_lately("Video.mp4"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn changed_rows_only_when_the_list_keeps_its_rows() {
+        let old = [("a", 1), ("b", 2), ("c", 3)];
+        let key = |row: &(&'static str, i32)| row.0;
+        assert_eq!(changed_rows(&old, &old, key), Some(vec![]));
+        assert_eq!(
+            changed_rows(&old, &[("a", 1), ("b", 5), ("c", 3)], key),
+            Some(vec![1])
+        );
+        assert_eq!(
+            changed_rows(&old, &[("a", 0), ("b", 2), ("c", 4)], key),
+            Some(vec![0, 2])
+        );
+        // Baris bertambah, berkurang, atau pindah tempat: seluruh model diganti.
+        assert_eq!(changed_rows(&old, &old[..2], key), None);
+        assert_eq!(
+            changed_rows(&old, &[("a", 1), ("b", 2), ("c", 3), ("d", 4)], key),
+            None
+        );
+        assert_eq!(
+            changed_rows(&old, &[("a", 1), ("c", 3), ("b", 2)], key),
+            None
+        );
+        assert_eq!(
+            changed_rows(&old, &[("a", 1), ("b", 2), ("d", 3)], key),
+            None
+        );
+    }
 }

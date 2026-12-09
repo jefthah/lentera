@@ -8,7 +8,9 @@
 - Video yang sudah diunduh versi sebelumnya ikut dibuatkan saat Lentera dibuka, tanpa mengunduh ulang. Begitu juga bila folder `posters` di folder profil terhapus.
 - Latar umum atau latar materi yang memakai video itu tetap terpilih selama gambar diamnya disiapkan, dan videonya langsung bisa diputar di proyektor.
 - Selama video diputar di proyektor, gambar diam video lain menunggu supaya video tidak tersendat. Video yang sedang dipakai layar didahulukan.
-- Video yang tidak bisa dibuka di satu komputer, misalnya karena codecnya tidak ada, tidak lagi melepas pilihan latar di komputer lain. Di profil yang tersambung ke akun pilihannya dipertahankan, Lentera menyebut alasannya, dan di komputer itu layar memakai warna.
+- Video yang tidak bisa dibuka di satu komputer, misalnya karena codecnya tidak ada, tidak lagi melepas pilihan latar di komputer lain. Di profil yang tersambung ke akun pilihannya dipertahankan dan ubinnya bertanda **Tidak bisa dibuka**. Lentera menyebut alasannya saat video itu dipilih atau ubinnya diklik lagi, dan saat materi yang memakainya dipilih atau ditayangkan. Di komputer itu layar memakai latar umum atau warna, dan video latar umum tetap berputar, kecuali selama versi baru video itu diunduh.
+- Galeri latar tidak lagi disusun ulang setiap kali satu gambar diam atau satu unduhan selesai, jadi klik di galeri tidak hilang selama banyak latar disiapkan atau diunduh.
+- Galeri latar yang terbuka kini ikut diperbarui setelah sinkron yang mengubah materi atau latar umum. Sebelumnya, bila sinkron itu juga menghapus latar, ubin latar yang sudah dihapus di komputer lain masih bisa dipilih, dan pilihan ke berkas yang tidak ada itu ikut tersinkron.
 - Bila karena masalah ini latar umum sempat kembali ke warna, atau materi kembali memakai latar umum, pilih lagi videonya di galeri latar setelah memperbarui semua komputer.
 
 ## 0.11.0 — 8 Desember 2026 — beta

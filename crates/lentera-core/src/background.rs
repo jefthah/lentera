@@ -343,7 +343,7 @@ pub(crate) fn rename(profile_dir: &Path, from: &str, to: &str) -> Result<(), Str
 
 /// Membuang gambar kecil dan gambar diam latar `name`, misalnya setelah
 /// isinya diganti versi dari komputer lain. Keduanya dibuat lagi saat perlu.
-pub(crate) fn forget_previews(profile_dir: &Path, name: &str) {
+pub fn forget_previews(profile_dir: &Path, name: &str) {
     if !valid_name(name) {
         return;
     }

@@ -74,7 +74,9 @@ export struct ProfileCard {
 
 // Satu gambar atau video di daftar latar. Untuk video, `picture` adalah
 // gambar kecil dari gambar diamnya. `pending`: latar dari akun yang masih
-// diunduh (gambarnya kosong, atau versi lama).
+// diunduh (gambarnya kosong, atau versi lama). `preparing`: video yang gambar
+// diamnya masih dibuat, misalnya yang baru selesai diunduh dari akun.
+// `failed`: video yang tidak bisa dibuka di komputer ini.
 export struct BackgroundTile {
     name: string,
     label: string,
@@ -82,6 +84,8 @@ export struct BackgroundTile {
     on: bool,
     video: bool,
     pending: bool,
+    preparing: bool,
+    failed: bool,
 }
 
 export global Theme {
@@ -1639,7 +1643,7 @@ component BackgroundThumb inherits Rectangle {
         border-width: root.tile.on ? 2px : 1px;
         border-color: root.tile.on ? Theme.accent : touch.has-hover ? #4A5263 : #2A303C;
         accessible-role: button;
-        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label + (root.tile.pending ? ", sedang diunduh" : "");
+        accessible-label: (root.tile.video ? "Latar video " : "Latar ") + root.tile.label + (root.tile.pending ? ", sedang diunduh" : root.tile.preparing ? ", sedang disiapkan" : root.tile.failed ? ", tidak bisa dibuka di komputer ini" : "");
         accessible-checked: root.tile.on;
         accessible-action-default => {
             root.clicked();
@@ -1658,14 +1662,16 @@ component BackgroundThumb inherits Rectangle {
                 source: root.tile.picture;
                 image-fit: cover;
             }
-            // Latar dari akun yang belum selesai diunduh.
-            if root.tile.pending: Rectangle {
+            // Latar dari akun yang belum selesai diunduh, video yang gambar
+            // diamnya masih dibuat, atau video yang tidak bisa dibuka di sini.
+            if root.tile.pending || root.tile.preparing || root.tile.failed: Rectangle {
                 background: #000000A0;
                 Text {
-                    text: "Mengunduh…";
+                    text: root.tile.pending ? "Mengunduh…" : root.tile.preparing ? "Menyiapkan…" : "Tidak bisa dibuka";
                     color: #FFFFFF;
                     font-size: 12px;
                     font-weight: 600;
+                    wrap: word-wrap;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

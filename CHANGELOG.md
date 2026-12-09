@@ -1,5 +1,18 @@
 # Riwayat rilis
 
+## Belum dirilis
+
+**Video latar dari akun kini mendapat gambar diamnya.** Gambar diam video, yaitu gambar yang tampil di galeri, pratinjau, dan layar operator, tidak ikut disinkron: setiap komputer membuatnya sendiri dari videonya. Untuk video yang ditambahkan di komputer itu, gambar diamnya selalu dibuat dengan benar. Untuk video yang datang tanpa gambar diam, pembuatannya selalu gagal begitu jendela Lentera terbuka. Sejak latar ikut disinkron (0.9.0), akibatnya terlihat di komputer kedua: video dari akun tampil sebagai kotak hitam, dan memilihnya memunculkan pesan "The system cannot find the path specified" lalu latar umum kembali ke warna, juga di komputer lain dengan akun yang sama.
+
+- Gambar diam kini dibuat di belakang layar begitu video selesai diunduh. Kotaknya di galeri bertanda **Menyiapkan…** sampai gambarnya ada.
+- Video yang sudah diunduh versi sebelumnya ikut dibuatkan saat Lentera dibuka, tanpa mengunduh ulang. Begitu juga bila folder `posters` di folder profil terhapus.
+- Latar umum atau latar materi yang memakai video itu tetap terpilih selama gambar diamnya disiapkan, dan videonya langsung bisa diputar di proyektor.
+- Selama video diputar di proyektor, gambar diam video lain menunggu supaya video tidak tersendat. Video yang sedang dipakai layar didahulukan.
+- Video yang tidak bisa dibuka di satu komputer, misalnya karena codecnya tidak ada, tidak lagi melepas pilihan latar di komputer lain. Di profil yang tersambung ke akun pilihannya dipertahankan dan ubinnya bertanda **Tidak bisa dibuka**. Lentera menyebut alasannya saat video itu dipilih atau ubinnya diklik lagi, dan saat materi yang memakainya dipilih atau ditayangkan. Di komputer itu layar memakai latar umum atau warna, dan video latar umum tetap berputar, kecuali selama versi baru video itu diunduh.
+- Galeri latar tidak lagi disusun ulang setiap kali satu gambar diam atau satu unduhan selesai, jadi klik di galeri tidak hilang selama banyak latar disiapkan atau diunduh.
+- Galeri latar yang terbuka kini ikut diperbarui setelah sinkron yang mengubah materi atau latar umum. Sebelumnya, bila sinkron itu juga menghapus latar, ubin latar yang sudah dihapus di komputer lain masih bisa dipilih, dan pilihan ke berkas yang tidak ada itu ikut tersinkron.
+- Bila karena masalah ini latar umum sempat kembali ke warna, atau materi kembali memakai latar umum, pilih lagi videonya di galeri latar setelah memperbarui semua komputer.
+
 ## 0.11.0 — 8 Desember 2026 — beta
 
 **Daftar kitab di tab Alkitab.** Selama kotak referensi masih kosong, tab **Alkitab** kini menampilkan daftar kitab terjemahan yang dipilih, dipisah **Perjanjian Lama** dan **Perjanjian Baru**. Sebelumnya bagian itu kosong sampai referensi diketik, sehingga Alkitab yang baru diimpor tampak seperti tidak berisi ayat.

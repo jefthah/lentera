@@ -114,7 +114,7 @@ static NEXT_JOB: AtomicU64 = AtomicU64::new(0);
 
 /// Menjalankan `job` di thread lain, lalu `done` dengan hasilnya di thread
 /// tampilan. `done` tidak dipanggil bila Lentera sudah ditutup.
-fn in_background<T: Send + 'static>(
+pub(crate) fn in_background<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
     done: impl FnOnce(T) + 'static,
 ) {
@@ -347,9 +347,17 @@ impl App {
         }
         if effect.changed.as_deref() == Some(current.as_str()) {
             self.reload_profile();
+            // Galeri ikut diperbarui: latar terpilih bisa berganti, dan latar
+            // yang dihapus di komputer lain tidak boleh tetap bisa dipilih.
+            if self.gallery_shown.get() {
+                self.refresh_background_tiles();
+            }
         } else if effect.backgrounds.as_deref() == Some(current.as_str()) {
             self.apply_background();
             self.refresh_background_tiles();
+        }
+        if effect.backgrounds.as_deref() == Some(current.as_str()) {
+            self.make_posters();
         }
         if (effect.profiles || effect.changed.is_some()) && self.ui.get_picking_profile() {
             self.refresh_profiles();
@@ -435,7 +443,8 @@ impl App {
     // ----- Berkas latar -----
 
     /// Gambar latar dan gambar kecil yang sudah dibuka dibuang, supaya dibuka
-    /// lagi dari berkas.
+    /// lagi dari berkas. Video yang tidak bisa dibuka tidak dicoba lagi di
+    /// sini, tetapi bila berkasnya berubah (lihat `Posters::failure`).
     fn forget_pictures(&self) {
         self.pictures.borrow_mut().clear();
         self.bg_thumbs.borrow_mut().clear();
@@ -586,6 +595,7 @@ impl App {
                         self.apply_background();
                     }
                     self.refresh_background_tiles();
+                    self.make_posters();
                 }
                 if library {
                     self.sync_now();
@@ -598,27 +608,14 @@ impl App {
     }
 
     /// Latar `name` dari akun selesai diunduh ke profil yang sedang dibuka.
-    fn background_arrived(&self, name: &str) {
-        self.pictures.borrow_mut().remove(name);
-        self.bg_thumbs.borrow_mut().remove(name);
-        let used = {
-            let st = self.state.borrow();
-            let own = |id: Option<u64>| {
-                id.and_then(|id| st.library.item(id))
-                    .and_then(|item| item.background.as_deref())
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
-            };
-            st.library
-                .background_image
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                || own(st.selected)
-                || own(st.live.as_ref().map(|slide| slide.item))
-        };
-        if used {
-            self.apply_background();
-        }
+    /// Gambar diam tidak ikut disinkron: untuk video, gambar diamnya dibuat
+    /// di sini, di thread lain.
+    pub(crate) fn background_arrived(&self, name: &str) {
+        // Isinya baru: video yang tadi tidak bisa dibuka dicoba lagi.
+        self.posters.borrow_mut().forget(name);
+        self.reopen_background(name);
         self.refresh_background_tiles();
+        self.make_posters();
     }
 
     /// Membaca ulang profil yang terbuka setelah sinkron mengubahnya. Slide

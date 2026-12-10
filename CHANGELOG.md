@@ -1,6 +1,6 @@
 # Riwayat rilis
 
-## Belum dirilis
+## 0.11.1 — 10 Desember 2026 — beta
 
 **Video latar dari akun kini mendapat gambar diamnya.** Gambar diam video, yaitu gambar yang tampil di galeri, pratinjau, dan layar operator, tidak ikut disinkron: setiap komputer membuatnya sendiri dari videonya. Untuk video yang ditambahkan di komputer itu, gambar diamnya selalu dibuat dengan benar. Untuk video yang datang tanpa gambar diam, pembuatannya selalu gagal begitu jendela Lentera terbuka. Sejak latar ikut disinkron (0.9.0), akibatnya terlihat di komputer kedua: video dari akun tampil sebagai kotak hitam, dan memilihnya memunculkan pesan "The system cannot find the path specified" lalu latar umum kembali ke warna, juga di komputer lain dengan akun yang sama.
 
@@ -12,6 +12,8 @@
 - Galeri latar tidak lagi disusun ulang setiap kali satu gambar diam atau satu unduhan selesai, jadi klik di galeri tidak hilang selama banyak latar disiapkan atau diunduh.
 - Galeri latar yang terbuka kini ikut diperbarui setelah sinkron yang mengubah materi atau latar umum. Sebelumnya, bila sinkron itu juga menghapus latar, ubin latar yang sudah dihapus di komputer lain masih bisa dipilih, dan pilihan ke berkas yang tidak ada itu ikut tersinkron.
 - Bila karena masalah ini latar umum sempat kembali ke warna, atau materi kembali memakai latar umum, pilih lagi videonya di galeri latar setelah memperbarui semua komputer.
+
+**Memperbarui:** pengguna 0.1.1 sampai 0.11.0 menerima versi ini lewat pembaruan otomatis; pengguna 0.1.0 memasang installer sekali. Akun yang sudah masuk tetap masuk. Bila memperbarui dari 0.6.0 atau sebelumnya, Lentera meminta masuk saat pertama kali dibuka, seperti di 0.7.0. Versi ini tidak mengubah format profil maupun server Lentera, jadi profil tetap bisa dibuka lagi oleh 0.5.0 sampai 0.11.0. Perbarui semua komputer yang memakai akun yang sama: komputer yang masih memakai versi lama tetap bisa melepas pilihan latar video, dan perubahan itu ikut tersinkron. Saat versi ini pertama kali dibuka, gambar diam video yang belum ada dibuat di belakang layar; dengan sekitar 100 video, ini butuh kurang dari setengah menit di komputer pengembangan. Program kini sekitar 14,9 MB (0.11.0: 14,8 MB), tanpa komponen pihak ketiga baru.
 
 ## 0.11.0 — 8 Desember 2026 — beta
 

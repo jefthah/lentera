@@ -1193,3 +1193,28 @@ Belum diuji:
 - PC lemah: waktu membuat gambar diam, dan memori saat video besar dibuka.
 - Menghapus video di Lentera tepat saat gambar diamnya dibuat. Percobaan terpisah di Windows 11 komputer pengembangan: berkas yang sedang dibuka lewat `MFCreateSourceReaderFromURL` tetap bisa dihapus, jadi penghapusannya diperkirakan berhasil. Gambar diam yang tersimpan sesudahnya dibuang lagi oleh `make_poster`.
 - PC gereja dan proyektor sungguhan.
+
+## Rilis 0.11.1 — 10 Desember 2026
+
+Berisi perbaikan gambar diam video dari akun (bagian di atas). Diuji di komputer pengembangan yang sama, di branch rilis yang dibuat dari `main` `f8de702` (PR #41).
+
+- Versi workspace 0.11.1 (`Cargo.lock`: 3 crate Lentera) dan `app.manifest` 0.11.1.0.
+- `cargo fmt --all --check` bersih. `cargo clippy --all-targets --locked -- -D warnings` bersih untuk `lentera-core` (dengan dan tanpa `http`), `lentera-app` (dengan dan tanpa `snapshot`), dan `lentera-win32`.
+- `cargo test --locked`: 131 tes `lentera-core` dan 5 tes `lentera-app` lulus. Tiga tes di `tests/server.rs` langsung selesai karena `LENTERA_TEST_SERVER` tidak diisi.
+- `THIRD-PARTY-NOTICES.txt` disusun ulang: 305 crate, tidak berubah dari 0.11.0.
+- Build rilis `lentera.exe` tanpa `LENTERA_SERVER`: 14.870.528 byte (0.11.0: 14.832.128). FileVersion / ProductVersion 0.11.1, FileDescription "Lentera".
+- Uji alur UI build rilis itu di folder kosong, versi 0.11.1:
+  - 46/46 tanpa video;
+  - 62/62 dengan `LENTERA_SMOKE_VIDEO` berisi `3DDV1-005-01P-A29.mpg`, video dari laporan pengguna;
+  - 62/62 dengan `001_JumpBack.mpg`, salah satu MPG kecil tanpa suara dari 0.10.1.
+
+  Kedua video diambil dari salinan data EasyWorship di `F:\Lentera-Export`, yang hanya dibaca.
+- Catatan rilis dari `CHANGELOG.md` terbaca dengan perintah `awk` yang sama dengan `rilis.yml` (14 baris, bagian `## 0.11.1`).
+- CI `main` `f8de702` (PR #41) lulus: Inti dan Aplikasi Slint di Windows dan macOS, serta Aplikasi Win32. Ini build macOS pertama untuk perbaikan ini.
+- Sejak `v0.11.0` hanya `akun.rs`, `main.rs`, `video.rs`, `app.slint`, `background.rs` (satu fungsi kini publik), dan dokumen yang berubah. Server, sinkron, dan format profil tidak berubah, jadi server tidak perlu diperbarui. Perbaikan server untuk latar yang hilang (`fix/server-latar-aman`) dan unggah ulang otomatis (`feature/pulih-latar-otomatis`) belum ikut.
+
+Belum diuji:
+
+- Pembaruan otomatis 0.11.0 → 0.11.1 lewat GitHub Releases, setelah rilis diterbitkan.
+- Hal yang belum diuji di bagian **Gambar diam video dari akun**, terutama komputer kedua sungguhan dengan akun dan server, dan jalur video di macOS.
+- PC gereja dan proyektor sungguhan.
